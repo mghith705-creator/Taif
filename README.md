@@ -23,6 +23,7 @@ CreativeBrief  →  director.produce()  →  QC + delivery pack
 | Narration plan + host TTS adapter | `scripts/voiceover.py` |
 | Raw text → timed storyboard | `scripts/scriptifier.py` |
 | Publishing pack (titles/description/hashtags) | `scripts/publishing.py` |
+| Web studio dashboard (zero dependencies) | `scripts/studio_server.py` |
 | Audio mastering + ducking | `scripts/audio_master.py` |
 | End-to-end orchestrator | `scripts/director.py` |
 | QC + contact sheet | `scripts/qc_check.py` |
@@ -62,7 +63,18 @@ report = produce(brief, speech_tool=host_tts)
 
 `shorts_tips` · `educational_explainer` · `infographic_video` · `product_promo` ·
 `news_update` · `kpi_showcase` · `quote_card` · `comparison_video` ·
-`cinematic_broll_video` · `ken_burns_slideshow` · `talking_head`
+`cinematic_broll_video` · `ken_burns_slideshow` · `talking_head` · `countdown` ·
+`pricing` · `event_invite` · `bio`
+
+## Web dashboard
+
+```bash
+python3 scripts/studio_server.py --port 8000 --root artifacts
+```
+
+Lists every production, streams the rendered MP4/thumbnails, and produces new
+videos from a small Arabic form (topic, format, platform, tone, quality).  Uses
+only the standard library and binds `0.0.0.0` for preview proxies.
 
 Raw text → scenes:
 

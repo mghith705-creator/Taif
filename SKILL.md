@@ -43,6 +43,14 @@ brief = CreativeBrief(topic="إدارة الوقت", platform="9:16",
 report = produce(brief)
 ```
 
+**Dashboard (optional):** a zero-dependency web studio to list productions, start new ones from a form and stream the results.
+
+```bash
+python3 scripts/studio_server.py --port 8000 --root artifacts
+```
+
+It exposes `GET /api/formats`, `GET /api/productions`, `POST /api/produce` and a safe `GET /media?path=...`; `--host 0.0.0.0` is the default so it works behind a preview proxy. A `preview` quality option renders at 540×960 for fast iteration, `full` uses the native platform size.
+
 ## Studio Departments (`references/production-company-pipeline.md`)
 
 1. **Creative Director** — `director.lock_brief()` locks audience, goal, theme, dialect, platform aspect, and format.
@@ -62,9 +70,10 @@ report = produce(brief)
 - `character_animator.py` — 2.5D living character engine (breathing warp, head sway, handheld float, impact zoom, volumetric steam, dust motes, sunbeam/rim glow, `COLOR_GRADES`, `sanitize_arabic_caption`).
 - `voiceover.py` — narration planning, duration estimation, host-TTS adapter, clip concat, caption SRT.
 - `scriptifier.py` — raw-text auto-storyboard: sentence splitting, Arabic reading-speed timing, caption budgeting (`text_to_scenes`, `auto_storyboard`).
-- `publishing.py` — publishing pack: 3 title options, description with hook, hashtags, best thumbnail timestamp, captions SRT.
+- `publishing.py` — publishing pack: Arabic keyword analysis (`analyze_topic`, normalized alef/yaa/taa-marbuta), 3 title options, description with hook, hashtags, CTA options, best thumbnail timestamp, captions SRT.
+- `studio_server.py` — zero-dependency web dashboard (list productions, produce from a form, stream MP4/thumbnails) on top of the standard library only.
 - `audio_master.py` — broadcast audio mastering (voiceover EQ/compression, `asplit=2` sidechain ducking with a no-duck fallback, fades, LUFS normalization).
-- `templates.py` — **11 show formats**: `render_shorts_tips`, `render_kpi_showcase`, `render_quote_card`, `render_comparison_video`, `render_ken_burns_slideshow`, `render_cinematic_broll_video`, `render_infographic_video`, `render_product_promo`, `render_educational_explainer`, `render_news_update`, `render_talking_head`.
+- `templates.py` — **15 show formats**: `render_shorts_tips`, `render_kpi_showcase`, `render_quote_card`, `render_comparison_video`, `render_ken_burns_slideshow`, `render_cinematic_broll_video`, `render_infographic_video`, `render_product_promo`, `render_educational_explainer`, `render_news_update`, `render_talking_head`, `render_countdown`, `render_pricing`, `render_event_invite`, `render_bio`.
 - `build_from_spec.py` — declarative JSON-to-MP4 orchestrator (clone `assets/sample_project.json`).
 - `qc_check.py` — automated `ffprobe` verifier + `qc_contact_sheet.png`.
 - `export_pack.py` — multi-asset packager (`thumbnail.jpg`, `preview.gif`, reframed `9:16`/`16:9`/`1:1`/`4:5`, `delivery_manifest.json`).

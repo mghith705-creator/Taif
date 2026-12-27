@@ -42,6 +42,10 @@ dict. `speech_tool` is a callable with the protocol
 omitted, the video is rendered with captions + procedural music (caption-only
 mode) and the production still completes.
 
+**Dashboard:** `python3 scripts/studio_server.py --port 8000 --root artifacts`
+serves a small web studio (list/produce/stream) with the standard library only;
+use `quality="preview"` for 540×960 drafts and `quality="full"` for delivery.
+
 ## Show Formats
 
 | Format | Best for | Template |
@@ -57,6 +61,10 @@ mode) and the production still completes.
 | `cinematic_broll_video` | flagship living video | `render_cinematic_broll_video` |
 | `ken_burns_slideshow` | photo/AI-visual reels | `render_ken_burns_slideshow` |
 | `talking_head` | interviews / speaker captions | `render_talking_head` |
+| `countdown` | launches / teasers | `render_countdown` |
+| `pricing` | plans / offers | `render_pricing` |
+| `event_invite` | events / webinars | `render_event_invite` |
+| `bio` | personal cards / social bios | `render_bio` |
 
 **Raw text in:** set `brief.script_text` (or call `scriptifier.text_to_scenes(text)`)
 and the Scriptwriter auto-splits it into timed captions with Arabic reading-speed

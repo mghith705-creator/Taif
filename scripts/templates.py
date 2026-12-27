@@ -1169,3 +1169,356 @@ def render_talking_head(
             _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
             writer.write_image(Image.alpha_composite(base, ov))
     return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
+
+
+def render_countdown(
+    target_label: str,
+    output_mp4: str,
+    intermediate_dir: str,
+    theme_name: str = "crimson_alert",
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
+    start: int = 5,
+    end: int = 0,
+    sec_per_step: float = 1.0,
+    reveal_label: str = "انطلق!",
+    reveal_sec: float = 2.2,
+) -> str:
+    """Countdown Short: big pulsing numbers, then a payoff reveal."""
+    theme = THEMES.get(theme_name, THEMES["crimson_alert"])
+    accent = theme["accent"]
+    steps = list(range(start, end - 1, -1)) if start >= end else list(range(start, end + 1))
+    durs = [float(sec_per_step)] * len(steps) + [float(reveal_sec)]
+    starts: List[float] = []
+    acc = 0.0
+    for d in durs:
+        starts.append(acc)
+        acc += d
+    total_dur = acc
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "countdown", total_dur, durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
+
+    backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
+    particles = make_particles(30, seed=101)
+    font_num = load_font("latin_bold", 360)
+    font_label = load_font("kufi_bold", 62)
+    font_target = load_font("kufi_bold", 52)
+    font_footer_ar = load_font("kufi_reg", 30)
+    font_footer_en = load_font("latin_reg", 28)
+
+    total_frames = int(round(total_dur * fps))
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
+        for fi in range(total_frames):
+            t = fi / fps
+            si, local_t, sd = _scene_index(t, starts, durs)
+            enter_p, exit_p, vis = scene_envelope(local_t, sd, fade_in=0.25, fade_out=0.2)
+            base = backdrop.render(t, accent, theme["accent2"]).convert("RGBA")
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov)
+            draw_particles(d, particles, t, width, height)
+
+            if si < len(steps):
+                num = steps[si]
+                pulse = 1.0 + 0.16 * (1.0 - clamp01(local_t / max(0.01, sd)))
+                size = int(360 * pulse)
+                fnt = load_font("latin_bold", size)
+                draw_centered_multiline(d, str(num), fnt, width / 2, height * 0.46,
+                                        fill=(accent[0], accent[1], accent[2], int(255 * vis)), line_gap=0)
+                # progress ring
+                cx, cy, r = width / 2, height * 0.46, width * 0.30
+                d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 255, 255, 50), width=22)
+                d.arc((cx - r, cy - r, cx + r, cy + r), start=-90, end=-90 + 360 * clamp01(local_t / max(0.01, sd)),
+                      fill=(accent[0], accent[1], accent[2], 255), width=22)
+                draw_centered_multiline(d, target_label, font_target, width / 2, height * 0.78,
+                                        fill=(255, 255, 255, int(255 * vis)), line_gap=12)
+            else:
+                p = ease_out_back(min(1.0, local_t / 0.6)) * exit_p
+                draw_glass_card(d, (90, height * 0.30, width - 90, height * 0.62), accent, visibility=vis)
+                draw_centered_multiline(d, reveal_label, font_label, width / 2, height * 0.46 + int((1 - p) * 30),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=16)
+                draw_centered_multiline(d, target_label, font_target, width / 2, height * 0.72,
+                                        fill=(theme["muted"][0], theme["muted"][1], theme["muted"][2], int(235 * vis)), line_gap=12)
+
+            _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
+            writer.write_image(Image.alpha_composite(base, ov))
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
+
+
+def render_pricing(
+    plan_name: str,
+    price: str,
+    currency: str,
+    features: Sequence[str],
+    cta: str,
+    output_mp4: str,
+    intermediate_dir: str,
+    theme_name: str = "royal_gold",
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
+    badge: str = "الأكثر شيوعاً",
+    intro_sec: float = 2.8,
+    sec_per_feature: float = 1.5,
+    cta_sec: float = 2.6,
+) -> str:
+    """Pricing / plan Short: plan intro, feature list, CTA."""
+    from visual_studio import icon as vs_icon
+
+    theme = THEMES.get(theme_name, THEMES["royal_gold"])
+    accent = theme["accent"]
+    n = len(features)
+    durs = [intro_sec] + [sec_per_feature] * n + [cta_sec]
+    starts: List[float] = []
+    acc = 0.0
+    for d in durs:
+        starts.append(acc)
+        acc += d
+    total_dur = acc
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "pricing", total_dur, durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
+
+    backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
+    particles = make_particles(24, seed=111)
+    font_plan = load_font("kufi_bold", 64)
+    font_price = load_font("latin_bold", 150)
+    font_cur = load_font("kufi_bold", 48)
+    font_feat = load_font("kufi_bold", 50)
+    font_cta = load_font("kufi_bold", 60)
+    font_badge = load_font("kufi_bold", 36)
+    font_footer_ar = load_font("kufi_reg", 30)
+    font_footer_en = load_font("latin_reg", 28)
+
+    total_frames = int(round(total_dur * fps))
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
+        for fi in range(total_frames):
+            t = fi / fps
+            si, local_t, sd = _scene_index(t, starts, durs)
+            enter_p, exit_p, vis = scene_envelope(local_t, sd, fade_in=0.35, fade_out=0.25)
+            base = backdrop.render(t, accent, theme["accent2"]).convert("RGBA")
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov)
+            draw_particles(d, particles, t, width, height)
+
+            if si == 0:
+                p = ease_out_cubic(local_t / 0.55) * exit_p
+                draw_glass_card(d, (72, 430, width - 72, 1420), accent, visibility=vis)
+                if badge:
+                    bb = d.textbbox((0, 0), rtl_text(badge), font=font_badge, **rtl_kwargs())
+                    bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+                    d.rounded_rectangle((width / 2 - (bw + 48) / 2, 510, width / 2 + (bw + 48) / 2, 510 + bh + 32),
+                                        radius=(bh + 32) / 2, fill=(accent[0], accent[1], accent[2], int(220 * p)))
+                    d.text((width / 2 - bw / 2, 510 + 16 - bb[1]), rtl_text(badge), font=font_badge,
+                           fill=(12, 16, 30, int(255 * p)), **rtl_kwargs())
+                draw_centered_multiline(d, plan_name, font_plan, width / 2, 700 + int((1 - p) * 24),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=12)
+                draw_centered_multiline(d, price, font_price, width / 2, 940 + int((1 - p) * 28),
+                                        fill=(accent[0], accent[1], accent[2], int(255 * p)), line_gap=4)
+                draw_centered_multiline(d, currency, font_cur, width / 2, 1120,
+                                        fill=(theme["muted"][0], theme["muted"][1], theme["muted"][2], int(230 * p)), line_gap=8)
+            elif si <= n:
+                feat = features[si - 1]
+                p = ease_out_back(max(0.0, (local_t - 0.1) / 0.45)) * exit_p
+                sy = int((1 - p) * 30)
+                draw_glass_card(d, (72, 520 + sy, width - 72, 1300 + sy), accent, visibility=vis)
+                d.ellipse((width / 2 - 52, 610 + sy, width / 2 + 52, 714 + sy),
+                          fill=(accent[0], accent[1], accent[2], int(70 * p)),
+                          outline=(accent[0], accent[1], accent[2], int(235 * p)), width=4)
+                d.line((width / 2 - 20, 662 + sy, width / 2 - 4, 680 + sy, width / 2 + 22, 642 + sy),
+                       fill=(255, 255, 255, int(255 * p)), width=9, joint="curve")
+                draw_centered_multiline(d, feat, font_feat, width / 2, 900 + sy + int((1 - p) * 18),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=16)
+                draw_progress_bars(d, width, si - 1, n, local_t / sd, accent, y=1660, height=10)
+            else:
+                p = ease_out_back(max(0.0, (local_t - 0.1) / 0.5)) * exit_p
+                bw, bh = 780, 190
+                d.rounded_rectangle((width / 2 - bw / 2, 1000, width / 2 + bw / 2, 1000 + bh), radius=40,
+                                    fill=(accent[0], accent[1], accent[2], int(235 * p)))
+                draw_centered_multiline(d, cta, font_cta, width / 2, 1000 + bh / 2 + int((1 - p) * 18),
+                                        fill=(12, 16, 30, int(255 * p)), line_gap=10)
+
+            _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
+            writer.write_image(Image.alpha_composite(base, ov))
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
+
+
+def render_event_invite(
+    event_name: str,
+    date_text: str,
+    location: str,
+    speaker: str,
+    cta: str,
+    output_mp4: str,
+    intermediate_dir: str,
+    theme_name: str = "midnight_tech",
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
+    sec_per_scene: float = 2.6,
+) -> str:
+    """Event invite Short: hero, date/location, speaker, RSVP."""
+    from visual_studio import icon as vs_icon
+
+    theme = THEMES.get(theme_name, THEMES["midnight_tech"])
+    accent = theme["accent"]
+    scenes = [
+        {"icon": "star", "label": event_name, "big": True},
+        {"icon": "calendar", "label": date_text},
+        {"icon": "globe", "label": location},
+        {"icon": "user", "label": speaker},
+    ]
+    n = len(scenes)
+    durs = [sec_per_scene] * n + [2.8]
+    starts: List[float] = []
+    acc = 0.0
+    for d in durs:
+        starts.append(acc)
+        acc += d
+    total_dur = acc
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "event", total_dur, durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
+
+    backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
+    particles = make_particles(26, seed=121)
+    font_label = load_font("kufi_bold", 64)
+    font_big = load_font("kufi_bold", 78)
+    font_cta = load_font("kufi_bold", 62)
+    font_footer_ar = load_font("kufi_reg", 30)
+    font_footer_en = load_font("latin_reg", 28)
+
+    total_frames = int(round(total_dur * fps))
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
+        for fi in range(total_frames):
+            t = fi / fps
+            si, local_t, sd = _scene_index(t, starts, durs)
+            enter_p, exit_p, vis = scene_envelope(local_t, sd, fade_in=0.4, fade_out=0.3)
+            base = backdrop.render(t, accent, theme["accent2"]).convert("RGBA")
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov)
+            draw_particles(d, particles, t, width, height)
+
+            if si < n:
+                sc = scenes[si]
+                p = ease_out_back(max(0.0, (local_t - 0.12) / 0.5)) * exit_p
+                sy = int((1 - p) * 28)
+                draw_glass_card(d, (72, 470 + sy, width - 72, 1330 + sy), accent, visibility=vis)
+                icon_img = vs_icon(sc["icon"], 150, (255, 255, 255), theme_name)
+                ix, iy = width / 2, 680 + sy
+                d.ellipse((ix - 82, iy - 82, ix + 82, iy + 82), fill=(accent[0], accent[1], accent[2], int(70 * p)),
+                          outline=(accent[0], accent[1], accent[2], int(230 * p)), width=4)
+                ov.alpha_composite(icon_img, (int(ix - 75), int(iy - 75)))
+                fnt = font_big if sc.get("big") else font_label
+                draw_centered_multiline(d, sc["label"], fnt, width / 2, 1030 + sy + int((1 - p) * 22),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=18)
+                draw_progress_bars(d, width, si, n, local_t / sd, accent, y=1660, height=10)
+            else:
+                p = ease_out_back(max(0.0, (local_t - 0.1) / 0.5)) * exit_p
+                bw, bh = 760, 190
+                d.rounded_rectangle((width / 2 - bw / 2, 960, width / 2 + bw / 2, 960 + bh), radius=40,
+                                    fill=(accent[0], accent[1], accent[2], int(235 * p)))
+                draw_centered_multiline(d, cta, font_cta, width / 2, 960 + bh / 2 + int((1 - p) * 18),
+                                        fill=(12, 16, 30, int(255 * p)), line_gap=10)
+
+            _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
+            writer.write_image(Image.alpha_composite(base, ov))
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
+
+
+def render_bio(
+    name: str,
+    role: str,
+    lines: Sequence[str],
+    handles: Sequence[str],
+    output_mp4: str,
+    intermediate_dir: str,
+    theme_name: str = "warm_editorial",
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
+    avatar_image: Optional[Image.Image] = None,
+    intro_sec: float = 3.0,
+    sec_per_line: float = 2.8,
+    handles_sec: float = 3.0,
+) -> str:
+    """Social bio / personal card Short: identity, highlights, handles."""
+    from visual_studio import render_avatar
+
+    theme = THEMES.get(theme_name, THEMES["warm_editorial"])
+    accent = theme["accent"]
+    n = len(lines)
+    durs = [intro_sec] + [sec_per_line] * n + [handles_sec]
+    starts: List[float] = []
+    acc = 0.0
+    for d in durs:
+        starts.append(acc)
+        acc += d
+    total_dur = acc
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "bio", total_dur, durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
+
+    avatar = avatar_image or render_avatar(name, theme_name=theme_name, size=460, seed=17)
+    backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
+    particles = make_particles(24, seed=131)
+    font_name = load_font("kufi_bold", 96)
+    font_role = load_font("kufi_reg", 50)
+    font_line = load_font("kufi_bold", 54)
+    font_handle = load_font("latin_bold", 44)
+    font_footer_ar = load_font("kufi_reg", 30)
+    font_footer_en = load_font("latin_reg", 28)
+
+    avatar_size = int(width * 0.42)
+    mask = _rounded_mask((avatar_size, avatar_size), int(avatar_size / 2))
+
+    total_frames = int(round(total_dur * fps))
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
+        for fi in range(total_frames):
+            t = fi / fps
+            si, local_t, sd = _scene_index(t, starts, durs)
+            enter_p, exit_p, vis = scene_envelope(local_t, sd, fade_in=0.4, fade_out=0.3)
+            base = backdrop.render(t, accent, theme["accent2"]).convert("RGBA")
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov)
+            draw_particles(d, particles, t, width, height)
+
+            ax = int(width / 2 - avatar_size / 2)
+            ay = int(height * 0.12)
+            av = avatar.convert("RGBA").resize((avatar_size, avatar_size), Image.Resampling.LANCZOS)
+            av.putalpha(mask)
+            d.ellipse((ax - 10, ay - 10, ax + avatar_size + 10, ay + avatar_size + 10),
+                      outline=(accent[0], accent[1], accent[2], int(210 * vis)), width=8)
+            ov.alpha_composite(av, (ax, ay))
+
+            if si == 0:
+                p = ease_out_cubic(local_t / 0.55) * exit_p
+                draw_centered_multiline(d, name, font_name, width / 2, 1120 + int((1 - p) * 28),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=12)
+                draw_centered_multiline(d, role, font_role, width / 2, 1260 + int((1 - p) * 22),
+                                        fill=(theme["muted"][0], theme["muted"][1], theme["muted"][2], int(235 * p)), line_gap=10)
+            elif si <= n:
+                line = lines[si - 1]
+                p = ease_out_back(max(0.0, (local_t - 0.12) / 0.5)) * exit_p
+                draw_glass_card(d, (72, 800, width - 72, 1400), accent, visibility=vis)
+                draw_centered_multiline(d, line, font_line, width / 2, 1100 + int((1 - p) * 26),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=18)
+                draw_progress_bars(d, width, si - 1, n, local_t / sd, accent, y=1660, height=10)
+            else:
+                p = ease_out_back(max(0.0, (local_t - 0.12) / 0.5)) * exit_p
+                draw_centered_multiline(d, "تابعني", font_role, width / 2, 900,
+                                        fill=(theme["muted"][0], theme["muted"][1], theme["muted"][2], int(235 * p)), line_gap=8)
+                y = 1050
+                for h in handles[:4]:
+                    draw_centered_multiline(d, h, font_handle, width / 2, y + int((1 - p) * 16),
+                                            fill=(accent[0], accent[1], accent[2], int(255 * p)), line_gap=8)
+                    y += 90
+
+            _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
+            writer.write_image(Image.alpha_composite(base, ov))
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
