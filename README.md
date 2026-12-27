@@ -64,7 +64,40 @@ report = produce(brief, speech_tool=host_tts)
 `shorts_tips` · `educational_explainer` · `infographic_video` · `product_promo` ·
 `news_update` · `kpi_showcase` · `quote_card` · `comparison_video` ·
 `cinematic_broll_video` · `ken_burns_slideshow` · `talking_head` · `countdown` ·
-`pricing` · `event_invite` · `bio`
+`pricing` · `event_invite` · `bio` · `animated_map` · `historical_timeline`
+
+## Living studio upgrades (round 4)
+
+Beyond templates, the studio now ships a **living-performance layer** — still
+100% local Python + FFmpeg, no external engines:
+
+- **Lip sync & faces** — `lip_sync.py` (built-in mouth deformation driven by
+  voice energy; optional MuseTalk bridge) and `face_animator.py` (blinks,
+  brows, smiles, jaw) over your portrait photos.
+- **Sound library** — `sfx_library.py`: procedural scene beds (wind, gallop,
+  market, doors, swords…) and Arabic-maqam music (hijaz/nahawand/ajam/kurd/
+  rast/saba/bayati with iqaa cycles) in six moods; `voice_bank.py`: ten
+  character voices shaped with FFmpeg.
+- **Precision captions** — `aligner.py` locks each caption line/word to the
+  actual speech spans in your narration WAV.
+- **Cinematic editing** — `transitions.py` (18 transitions + xfade chains),
+  `editing.py` (silence trim, scene detection, vidstab stabilisation,
+  face-aware reframe, background/chroma removal).
+- **History formats** — `history_studio.py`: self-drawing animated maps and
+  dated historical timelines.
+- **Visual-linguistic QC** — black/freeze/loudness/duplicate-frame/face-shape
+  checks plus Arabic caption sanity in `qc_check.py`.
+- **Rubik** house font support (`rubik_*` keys) and an **MIT LICENSE**.
+
+```python
+from director import CreativeBrief, produce
+report = produce(CreativeBrief(
+    topic="ملوك اليمن", format="historical_timeline", duration=14,
+    timeline_events=[{"year": "300 م", "title": "كتابة المسند", "desc": "ظهور الخط"}],
+    music_mood="epic", music_maqam="hijaz", scene_beds=["wind", "gallop"],
+    transition_style="cinematic", voice="hero", use_voice_bank=True,
+), speech_tool=host_tts)
+```
 
 ## Web dashboard
 
