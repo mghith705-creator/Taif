@@ -1,0 +1,38 @@
+{
+  "template": "shorts_tips",
+  "theme": "midnight_tech",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "output_mp4": "artifacts/file_generation/ttl=63d/output/taif_demo.mp4",
+  "intermediate_dir": "artifacts/file_generation/ttl=63d/intermediate",
+  "footer_text": "صُنع مجاناً عبر طيف",
+  "show_waveform": true,
+  "scenes": [
+    {
+      "badge": "فكرة سريعة",
+      "title": "3 أسرار\nلإنتاج فيديو حي",
+      "subtitle": "بدون أي برامج مدفوعة",
+      "duration": 3.0,
+      "is_hero": true
+    },
+    {
+      "badge": "01",
+      "title": "حركة مستمرة",
+      "subtitle": "لا تترك أي إطار\nثابتاً تماماً",
+      "duration": 3.0
+    },
+    {
+      "badge": "02",
+      "title": "صوت طبيعي",
+      "subtitle": "ادمج تعليقاً يمنياً\nمع موسيقى هادئة",
+      "duration": 3.0
+    },
+    {
+      "badge": "03",
+      "title": "فحص بصري",
+      "subtitle": "تحقق من الإطارات\nقبل التسليم النهائي",
+      "duration": 3.0
+    }
+  ]
+}
