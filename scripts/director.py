@@ -69,6 +69,10 @@ FORMAT_TITLE: Dict[str, str] = {
     "educational_explainer": "شرح تعليمي",
     "news_update": "نشرة أخبار",
     "talking_head": "مقابلة / حديث مع شخصية",
+    "countdown": "عدّ تنازلي",
+    "pricing": "عرض سعر / باقة",
+    "event_invite": "دعوة فعالية",
+    "bio": "سيرة ذاتية / بطاقة تعريف",
 }
 
 # ---------------------------------------------------------------------------
@@ -148,6 +152,8 @@ class CreativeBrief:
     color_grade: str = "none"
     output_dir: str = ""
     output_name: str = "taif_production.mp4"
+    width: int = 0
+    height: int = 0
 
     # Explicit content (optional — otherwise the script banks are used)
     beats: List[Dict] = field(default_factory=list)
@@ -174,6 +180,18 @@ class CreativeBrief:
     right_points: List[str] = field(default_factory=list)
     lines: List[Dict] = field(default_factory=list)
     script_text: str = ""
+    countdown_target: str = ""
+    countdown_start: int = 5
+    plan_name: str = ""
+    price: str = ""
+    currency: str = ""
+    badge: str = ""
+    event_name: str = ""
+    event_date: str = ""
+    event_location: str = ""
+    event_speaker: str = ""
+    bio_lines: List[str] = field(default_factory=list)
+    handles: List[str] = field(default_factory=list)
 
     # Scene timing overrides
     durations: List[float] = field(default_factory=list)
@@ -240,6 +258,36 @@ def build_beats(brief: CreativeBrief) -> List[Dict]:
 
     if fmt == "talking_head":
         return [{"lines": brief.lines or [{"text": topic, "speaker": "المتحدث"}]}]
+
+    if fmt == "countdown":
+        return [{"target_label": brief.countdown_target or topic, "start": int(brief.countdown_start or 5)}]
+
+    if fmt == "pricing":
+        return [{
+            "plan_name": brief.plan_name or topic,
+            "price": brief.price or "99",
+            "currency": brief.currency or "ر.س",
+            "features": list(brief.features or DEFAULT_FEATURES),
+            "cta": brief.cta or "اشترك الآن",
+            "badge": brief.badge or "الأكثر شيوعاً",
+        }]
+
+    if fmt == "event_invite":
+        return [{
+            "event_name": brief.event_name or topic,
+            "date_text": brief.event_date or "قريباً",
+            "location": brief.event_location or "عبر الإنترنت",
+            "speaker": brief.event_speaker or "",
+            "cta": brief.cta or "سجّل الآن",
+        }]
+
+    if fmt == "bio":
+        return [{
+            "name": topic,
+            "role": brief.tagline or brief.goal or "",
+            "lines": list(brief.bio_lines or brief.bullets or ["سطر تعريفي عنك"]),
+            "handles": list(brief.handles or ["@taif"]),
+        }]
 
     if fmt == "shorts_tips":
         tips = brief.beats or DEFAULT_TIPS
@@ -329,6 +377,14 @@ def scene_count(brief: CreativeBrief, beats: List[Dict]) -> int:
             return len(beats[0]["kpis"])
         if fmt == "talking_head":
             return len(beats[0]["lines"])
+        if fmt == "countdown":
+            return int(brief.countdown_start or 5) + 2
+        if fmt == "pricing":
+            return 1 + len(beats[0]["features"]) + 1
+        if fmt == "event_invite":
+            return 5
+        if fmt == "bio":
+            return 1 + len(beats[0]["lines"]) + 1
         if fmt in ("ken_burns_slideshow", "cinematic_broll_video"):
             return len(beats)
     except Exception:
@@ -380,6 +436,17 @@ def narration_texts(brief: CreativeBrief, beats: List[Dict]) -> List[str]:
         return [sc.get("caption", "") for sc in beats]
     if brief.format == "talking_head":
         return [ln.get("text", "") for ln in (brief.lines or [])]
+    if brief.format == "countdown":
+        return [f"العد التنازلي بدأ: {brief.countdown_target or brief.topic or 'الانطلاق'}"]
+    if brief.format == "pricing":
+        b = beats[0]
+        return [f"{b['plan_name']} بسعر {b['price']} {b['currency']}"] + list(b["features"]) + [b["cta"]]
+    if brief.format == "event_invite":
+        b = beats[0]
+        return [f"دعوة: {b['event_name']}", f"التاريخ: {b['date_text']}", f"المكان: {b['location']}", b["cta"]]
+    if brief.format == "bio":
+        b = beats[0]
+        return [f"{b['name']}. {b['role']}"] + list(b["lines"]) + ["تابعني: " + "، ".join(b["handles"])]
     return [brief.topic or "طيف"]
 
 
@@ -408,27 +475,32 @@ def _chart_from_spec(spec: Dict, theme_name: str) -> Optional[object]:
     return None
 
 
+def _dimensions(brief: CreativeBrief) -> Tuple[int, int]:
+    """Render dimensions: brief override or platform preset."""
+    w, h = PLATFORM_PRESETS[brief.safe_platform]
+    return (int(brief.width) if brief.width else w, int(brief.height) if brief.height else h)
+
+
 def prepare_assets(brief: CreativeBrief, inter_dir: str, theme_name: str) -> Dict:
     """Generate the procedural scene library and any chart images."""
     os.makedirs(inter_dir, exist_ok=True)
     scenes_dir = os.path.join(inter_dir, "scenes")
     assets: Dict = {"scenes": [], "charts": {}}
+    dw, dh = _dimensions(brief)
 
     if brief.images:
         assets["scenes"] = list(brief.images)
     elif brief.format in ("ken_burns_slideshow", "cinematic_broll_video"):
         assets["scenes"] = vs.generate_scene_library(
             scenes_dir, theme_name=theme_name, grade=brief.color_grade,
-            width=PLATFORM_PRESETS[brief.safe_platform][0],
-            height=PLATFORM_PRESETS[brief.safe_platform][1],
+            width=dw, height=dh,
             seed=abs(hash(brief.topic)) % 1000,
         )
     else:
         # A subtle themed backdrop is still useful for thumbnails/branding.
         assets["scenes"] = vs.generate_scene_library(
             scenes_dir, theme_name=theme_name, grade=brief.color_grade, seed=7,
-            width=PLATFORM_PRESETS[brief.safe_platform][0],
-            height=PLATFORM_PRESETS[brief.safe_platform][1],
+            width=dw, height=dh,
         )[:2]
 
     # Resolve chart specs inside infographic sections.
@@ -500,7 +572,7 @@ def _render(
 ) -> str:
     import templates
 
-    w, h = PLATFORM_PRESETS[brief.safe_platform]
+    w, h = _dimensions(brief)
     fps = 30
     theme = brief.theme
     footer = brief.footer_text
@@ -603,6 +675,38 @@ def _render(
             footer_text=footer, voiceover_wav=voiceover_wav,
         )
 
+    if fmt == "countdown":
+        b = beats[0]
+        return templates.render_countdown(
+            b["target_label"], out_mp4, inter_dir, theme_name=theme,
+            width=w, height=h, fps=fps, footer_text=footer,
+            voiceover_wav=voiceover_wav, start=int(b["start"]),
+        )
+
+    if fmt == "pricing":
+        b = beats[0]
+        return templates.render_pricing(
+            b["plan_name"], b["price"], b["currency"], b["features"], b["cta"],
+            out_mp4, inter_dir, theme_name=theme, width=w, height=h, fps=fps,
+            footer_text=footer, voiceover_wav=voiceover_wav, badge=b["badge"],
+        )
+
+    if fmt == "event_invite":
+        b = beats[0]
+        return templates.render_event_invite(
+            b["event_name"], b["date_text"], b["location"], b["speaker"], b["cta"],
+            out_mp4, inter_dir, theme_name=theme, width=w, height=h, fps=fps,
+            footer_text=footer, voiceover_wav=voiceover_wav,
+        )
+
+    if fmt == "bio":
+        b = beats[0]
+        return templates.render_bio(
+            b["name"], b["role"], b["lines"], b["handles"],
+            out_mp4, inter_dir, theme_name=theme, width=w, height=h, fps=fps,
+            footer_text=footer, voiceover_wav=voiceover_wav,
+        )
+
     raise ValueError(f"Unsupported format: {fmt}")
 
 
@@ -641,6 +745,14 @@ def produce(brief: CreativeBrief, speech_tool: Optional[Callable] = None) -> Dic
         base_durs = [3.2] + [3.0] * len(beats[0]["bullets"])
     elif brief.format == "talking_head":
         base_durs = [float(ln.get("duration", 3.4)) for ln in beats[0]["lines"]]
+    elif brief.format == "countdown":
+        base_durs = [1.0] * (int(brief.countdown_start or 5) + 1) + [2.2]
+    elif brief.format == "pricing":
+        base_durs = [2.8] + [1.5] * len(beats[0]["features"]) + [2.6]
+    elif brief.format == "event_invite":
+        base_durs = [2.6] * 4 + [2.8]
+    elif brief.format == "bio":
+        base_durs = [3.0] + [2.8] * len(beats[0]["lines"]) + [3.0]
     else:
         base_durs = [4.0]
 
