@@ -73,6 +73,8 @@ FORMAT_TITLE: Dict[str, str] = {
     "pricing": "عرض سعر / باقة",
     "event_invite": "دعوة فعالية",
     "bio": "سيرة ذاتية / بطاقة تعريف",
+    "animated_map": "خريطة متحركة",
+    "historical_timeline": "خط زمني تاريخي",
 }
 
 # ---------------------------------------------------------------------------
@@ -195,6 +197,19 @@ class CreativeBrief:
 
     # Scene timing overrides
     durations: List[float] = field(default_factory=list)
+
+    # Round-4 upgrades: procedural music/SFX, cinematic transitions,
+    # multi-voice shaping, and the historical formats.
+    music_mood: str = ""                    # epic|calm|mystery|celebration|heritage|tension
+    music_maqam: str = ""                   # hijaz|nahawand|ajam|kurd|rast|saba|bayati
+    music_iqaa: str = ""                    # dokom|samai|makansem|masmodi|dahek|wahda
+    scene_beds: List[str] = field(default_factory=list)  # wind|gallop|market|door|...
+    transition_style: str = ""              # cinematic|energetic|minimal
+    use_voice_bank: bool = False
+    map_events: List[Dict] = field(default_factory=list)       # {name,x,y,year}
+    timeline_events: List[Dict] = field(default_factory=list)  # {year,title,desc}
+    map_theme: str = "parchment"            # parchment|midnight
+    subtitle: str = ""
 
     @property
     def safe_platform(self) -> str:
@@ -356,6 +371,22 @@ def build_beats(brief: CreativeBrief) -> List[Dict]:
         durs = list(brief.durations) or [3.6] * len(caps)
         return [{"caption": c, "duration": float(durs[i] if i < len(durs) else 3.6)} for i, c in enumerate(caps)]
 
+    if fmt == "animated_map":
+        events = brief.map_events or [
+            {"name": "البداية", "x": 0.25, "y": 0.40, "year": ""},
+            {"name": "المحطة الثانية", "x": 0.55, "y": 0.55, "year": ""},
+            {"name": "الوجهة", "x": 0.40, "y": 0.72, "year": ""},
+        ]
+        return [{"events": events, "title": brief.title or topic, "subtitle": brief.subtitle}]
+
+    if fmt == "historical_timeline":
+        events = brief.timeline_events or [
+            {"year": "1900", "title": "البداية", "desc": ""},
+            {"year": "1950", "title": "التحول الكبير", "desc": ""},
+            {"year": "2000", "title": "الحاضر", "desc": ""},
+        ]
+        return [{"events": events, "title": brief.title or topic, "subtitle": brief.subtitle}]
+
     return [{"title": topic, "duration": 4.0}]
 
 
@@ -387,6 +418,8 @@ def scene_count(brief: CreativeBrief, beats: List[Dict]) -> int:
             return 1 + len(beats[0]["lines"]) + 1
         if fmt in ("ken_burns_slideshow", "cinematic_broll_video"):
             return len(beats)
+        if fmt in ("animated_map", "historical_timeline"):
+            return len(beats[0].get("events", [])) or 1
     except Exception:
         pass
     return max(1, len(beats))
@@ -447,6 +480,11 @@ def narration_texts(brief: CreativeBrief, beats: List[Dict]) -> List[str]:
     if brief.format == "bio":
         b = beats[0]
         return [f"{b['name']}. {b['role']}"] + list(b["lines"]) + ["تابعني: " + "، ".join(b["handles"])]
+    if brief.format == "animated_map":
+        return [f"{e.get('name', '')} {e.get('year', '')}".strip() for e in beats[0]["events"]]
+    if brief.format == "historical_timeline":
+        return [f"{e.get('year', '')}: {e.get('title', '')}. {e.get('desc', '')}".strip()
+                for e in beats[0]["events"]]
     return [brief.topic or "طيف"]
 
 
@@ -541,6 +579,19 @@ def prepare_voiceover(
     if speech_tool is not None:
         vo_dir = os.path.join(inter_dir, "voiceover")
         clips = generate_voiceover(plan, vo_dir, speech_tool=speech_tool)
+        if clips and brief.use_voice_bank and brief.voice:
+            # Reshape every clip into the chosen character's register/timbre.
+            try:
+                import voice_bank
+
+                profile = voice_bank.resolve_voice(brief.voice)
+                shaped = []
+                for c in clips:
+                    out_c = c.replace(".wav", "_bank.wav")
+                    shaped.append(voice_bank.apply_profile(c, profile, out_c))
+                clips = shaped
+            except Exception:
+                pass
         if clips:
             wav_path = os.path.join(inter_dir, "narration.wav")
             try:
@@ -707,7 +758,129 @@ def _render(
             footer_text=footer, voiceover_wav=voiceover_wav,
         )
 
+    if fmt == "animated_map":
+        import history_studio
+
+        b = beats[0]
+        dur = sum(durations) if durations else float(brief.duration or 12.0)
+        report = history_studio.render_animated_map(
+            b["events"], out_mp4, width=w, height=h, duration=dur, fps=24,
+            theme=brief.map_theme or "parchment",
+            title=b.get("title") or brief.title or brief.topic or "خريطة الرحلة",
+            subtitle=b.get("subtitle") or brief.subtitle or None,
+            audio_path=voiceover_wav if voiceover_wav else None,
+            with_audio=bool(voiceover_wav),
+        )
+        return report["path"]
+
+    if fmt == "historical_timeline":
+        import history_studio
+
+        b = beats[0]
+        dur = sum(durations) if durations else float(brief.duration or 14.0)
+        report = history_studio.render_historical_timeline(
+            b["events"], out_mp4, width=w, height=h, duration=dur, fps=24,
+            theme=brief.theme if brief.theme in history_studio.THEMES else "midnight_tech",
+            title=b.get("title") or brief.title or brief.topic or "الخط الزمني",
+            subtitle=b.get("subtitle") or brief.subtitle or None,
+            audio_path=voiceover_wav if voiceover_wav else None,
+            with_audio=bool(voiceover_wav),
+        )
+        return report["path"]
+
     raise ValueError(f"Unsupported format: {fmt}")
+
+
+def _apply_transitions(out_mp4: str, style: str) -> Optional[Dict]:
+    """Post-pass: cinematic xfade transitions at detected scene cuts."""
+    import editing
+    import transitions
+
+    cuts = editing.detect_scenes(out_mp4)
+    if len(cuts) < 2:
+        return {"skipped": True, "reason": "single_scene", "cuts": len(cuts)}
+    kinds = [transitions.transition_for_beat(i, len(cuts), style)
+             for i in range(len(cuts) - 1)]
+    tmp = out_mp4 + ".xfade.mp4"
+    res = transitions.apply_xfade_chain(out_mp4, tmp, cuts, kinds=kinds, style=style)
+    if res.get("skipped"):
+        return res
+    os.replace(tmp, out_mp4)
+    res["kinds"] = kinds
+    return res
+
+
+def _mux_music_only(out_mp4: str, music_wav: str) -> str:
+    """Add the music bed to a caption-only render (no narration clip)."""
+    import subprocess
+
+    import editing
+
+    tmp = out_mp4 + ".music.mp4"
+    if editing._has_audio(out_mp4):
+        cmd = ["ffmpeg", "-y", "-i", out_mp4,
+               "-stream_loop", "-1", "-i", music_wav,
+               "-filter_complex",
+               "[0:a]volume=0.9[base];[1:a]volume=0.55[mus];"
+               "[base][mus]amix=inputs=2:duration=first:normalize=0[a]",
+               "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+               "-c:a", "aac", "-b:a", "160k", "-shortest", tmp]
+        mode = "mixed_under_existing"
+    else:
+        cmd = ["ffmpeg", "-y", "-i", out_mp4,
+               "-stream_loop", "-1", "-i", music_wav,
+               "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+               "-c:a", "aac", "-b:a", "160k", "-shortest", tmp]
+        mode = "music_only"
+    try:
+        subprocess.check_call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.replace(tmp, out_mp4)
+        return mode
+    except subprocess.CalledProcessError:
+        return "failed"
+
+
+def _apply_music_bed(brief: CreativeBrief, out_mp4: str, inter_dir: str,
+                     voiceover_wav: Optional[str], total_dur: float) -> Optional[Dict]:
+    """Compose the maqam music mood + scene SFX beds and mix the final audio."""
+    if not (brief.music_mood or brief.scene_beds):
+        return None
+    import numpy as np
+
+    import sfx_library
+
+    dur = total_dur if total_dur > 0 else 10.0
+    parts = []
+    if brief.music_mood:
+        parts.append(sfx_library.compose_music(
+            brief.music_mood, dur,
+            maqam=brief.music_maqam or None, iqaa=brief.music_iqaa or None).astype(np.float32))
+    if brief.scene_beds:
+        parts.append(sfx_library.build_scene_bed(list(brief.scene_beds), dur).astype(np.float32))
+    if not parts:
+        return None
+    mix = parts[0].copy()
+    for p in parts[1:]:
+        n = min(len(mix), len(p))
+        mix[:n] += p[:n]
+    peak = float(np.abs(mix).max()) if mix.size else 0.0
+    if peak > 0.9:
+        mix *= 0.9 / peak
+    music_wav = os.path.join(inter_dir, "music_bed.wav")
+    sfx_library.write_wav(music_wav, mix)
+    info: Dict = {"music_wav": music_wav, "mood": brief.music_mood,
+                  "maqam": brief.music_maqam, "iqaa": brief.music_iqaa,
+                  "scene_beds": list(brief.scene_beds), "duration_sec": round(dur, 2)}
+    if voiceover_wav:
+        from audio_master import master_video_audio
+
+        tmp = out_mp4 + ".mastered.mp4"
+        master_video_audio(out_mp4, voiceover_wav, music_wav, tmp)
+        os.replace(tmp, out_mp4)
+        info["mixed_with"] = "voiceover_ducked_music"
+    else:
+        info["mixed_with"] = _mux_music_only(out_mp4, music_wav)
+    return info
 
 
 def produce(brief: CreativeBrief, speech_tool: Optional[Callable] = None) -> Dict:
@@ -753,6 +926,8 @@ def produce(brief: CreativeBrief, speech_tool: Optional[Callable] = None) -> Dic
         base_durs = [2.6] * 4 + [2.8]
     elif brief.format == "bio":
         base_durs = [3.0] + [2.8] * len(beats[0]["lines"]) + [3.0]
+    elif brief.format in ("animated_map", "historical_timeline"):
+        base_durs = [float(brief.duration or (12.0 if brief.format == "animated_map" else 14.0))]
     else:
         base_durs = [4.0]
 
@@ -770,13 +945,42 @@ def produce(brief: CreativeBrief, speech_tool: Optional[Callable] = None) -> Dic
     # 5 — motion
     _render(brief, beats, assets, voiceover_wav, out_mp4, inter_dir, durations)
 
+    # 5b — cinematic transitions over detected cuts (optional; never blocks)
+    transition_info = None
+    if brief.transition_style:
+        try:
+            transition_info = _apply_transitions(out_mp4, brief.transition_style)
+        except Exception:
+            transition_info = None
+
+    # 5c — procedural music mood + scene SFX beds (sfx_library; never blocks)
+    music_info = None
+    try:
+        music_info = _apply_music_bed(brief, out_mp4, inter_dir, voiceover_wav,
+                                      float(sum(durations)) if durations else 0.0)
+    except Exception:
+        music_info = None
+
     # 6 — QA + distribution
     import qc_check
     import export_pack
 
-    qc = qc_check.inspect_video(out_mp4, out_dir=inter_dir)
+    qc = qc_check.inspect_video(out_mp4, out_dir=inter_dir, texts=texts)
     pack_dir = os.path.join(out_dir, "delivery")
     pack = export_pack.export_delivery_pack(out_mp4, pack_dir, reframe_to=brief.safe_platform)
+
+    # 6b — lock captions onto the real speech timing (aligner)
+    alignment_info = None
+    if voiceover_wav and texts:
+        try:
+            import aligner
+
+            os.makedirs(pack_dir, exist_ok=True)
+            aligned_srt = os.path.join(pack_dir, "captions.srt")
+            alignment_info = aligner.align_to_audio(texts, voiceover_wav, aligned_srt)
+            alignment_info["captions_srt"] = aligned_srt
+        except Exception:
+            alignment_info = None
 
     # Department 6 (cont.) — publishing metadata pack.
     pub = None
@@ -816,6 +1020,9 @@ def produce(brief: CreativeBrief, speech_tool: Optional[Callable] = None) -> Dic
         "delivery": {k: v for k, v in pack.items() if k != "qc_checks"},
         "publishing": pub,
         "assets": assets,
+        "transitions": transition_info,
+        "music": music_info,
+        "caption_alignment": alignment_info,
     }
     report_path = os.path.join(out_dir, "production_report.json")
     try:

@@ -28,6 +28,12 @@ FONTS: Dict[str, str] = {
     "naskh_reg": "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
     "latin_bold": "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "latin_reg": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    # Rubik (user's house font) — drop Rubik-Regular/Bold/Medium.ttf into
+    # TAIF_FONTS_DIR or ~/.fonts; templates keep Noto defaults otherwise.
+    "rubik_bold": "Rubik-Bold.ttf",
+    "rubik_reg": "Rubik-Regular.ttf",
+    "rubik_med": "Rubik-Medium.ttf",
+    "rubik_black": "Rubik-Black.ttf",
 }
 
 RGB = Tuple[int, int, int]
@@ -589,7 +595,9 @@ class FFmpegVideoWriter:
             "-crf", str(self.crf),
         ]
         if self.audio_path:
-            cmd += ["-c:a", "aac", "-b:a", "192k", "-shortest"]
+            # apad pads short narration with silence so -shortest ends at the
+            # video length instead of killing the encoder mid-pipe.
+            cmd += ["-af", "apad", "-c:a", "aac", "-b:a", "192k", "-shortest"]
         cmd += ["-movflags", "+faststart", self.output_path]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         return self
