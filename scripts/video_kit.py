@@ -1,4 +1,4 @@
-"""Studio-grade local video toolkit for Gemini's free-video-maker skill.
+"""Studio-grade local video toolkit for طيف (Taif), the self-contained production skill.
 
 Relies exclusively on pre-installed libraries: numpy, Pillow, standard library,
 and ffmpeg/ffprobe binaries. Includes Arabic RTL + mixed-script rendering,
@@ -32,6 +32,37 @@ FONTS: Dict[str, str] = {
 
 RGB = Tuple[int, int, int]
 RGBA = Tuple[int, int, int, int]
+
+# ---------------------------------------------------------------------------
+# Arabic text shaping/bidi (self-contained fallbacks live in arabic_text.py)
+# ---------------------------------------------------------------------------
+from arabic_text import RAQM_OK, backend_name, rtl_kwargs, rtl_text  # noqa: E402
+
+_FONT_DIRS = (
+    "/usr/share/fonts/truetype/noto",
+    "/usr/share/fonts/noto",
+    "/usr/share/fonts/truetype",
+    "/usr/local/share/fonts",
+    os.path.join(os.path.expanduser("~"), ".fonts"),
+)
+
+
+def _resolve_font_path(key_or_path: str) -> str:
+    """Resolve a font key/path, honouring TAIF_FONTS_DIR and common dirs."""
+    path = FONTS.get(key_or_path, key_or_path)
+    if os.path.exists(path):
+        return path
+    candidates = []
+    env_dir = os.environ.get("TAIF_FONTS_DIR")
+    if env_dir:
+        candidates.append(os.path.join(env_dir, os.path.basename(path)))
+    for directory in _FONT_DIRS:
+        candidates.append(os.path.join(directory, os.path.basename(path)))
+    for candidate in candidates:
+        if os.path.exists(candidate):
+            return candidate
+    return path
+
 
 # Curated cohesive visual themes
 THEMES: Dict[str, Dict[str, RGB]] = {
@@ -90,8 +121,7 @@ _LATIN_RE = re.compile(r"[A-Za-z]+")
 
 
 def load_font(key_or_path: str, size: int) -> ImageFont.FreeTypeFont:
-    path = FONTS.get(key_or_path, key_or_path)
-    return ImageFont.truetype(path, size)
+    return ImageFont.truetype(_resolve_font_path(key_or_path), size)
 
 
 # ---------------------------------------------------------------------------
@@ -316,8 +346,8 @@ def draw_centered_multiline(
     line_gap: int = 24,
     direction: Optional[str] = "rtl",
 ) -> None:
-    lines = text.split("\n")
-    kw = {"direction": direction} if direction else {}
+    lines = [rtl_text(ln) for ln in text.split("\n")]
+    kw = rtl_kwargs(direction)
     bboxes = [draw.textbbox((0, 0), ln, font=font, **kw) for ln in lines]
     heights = [bb[3] - bb[1] for bb in bboxes]
     total_h = sum(heights) + line_gap * max(0, len(lines) - 1)
@@ -349,10 +379,11 @@ def draw_mixed_centered_line(
     for i, tok in enumerate(ordered):
         is_latin = bool(_LATIN_RE.search(tok)) and not bool(_ARABIC_RE.search(tok))
         fnt = latin_font if is_latin else ar_font
-        kw = {} if is_latin else {"direction": "rtl"}
-        bb = draw.textbbox((0, 0), tok, font=fnt, **kw)
+        drawn = tok if (is_latin or RAQM_OK) else rtl_text(tok)
+        kw = {} if is_latin else rtl_kwargs("rtl")
+        bb = draw.textbbox((0, 0), drawn, font=fnt, **kw)
         w, h = bb[2] - bb[0], bb[3] - bb[1]
-        measured.append((tok, fnt, kw, bb, w, h))
+        measured.append((drawn, fnt, kw, bb, w, h))
         total_w += w + (space_px if i < len(ordered) - 1 else 0)
         max_h = max(max_h, h)
 
@@ -373,12 +404,12 @@ def wrap_text(
     words = text.split()
     if not words:
         return ""
-    kw = {"direction": direction} if direction else {}
+    kw = rtl_kwargs(direction)
     lines: List[str] = []
     cur = words[0]
     for w in words[1:]:
         candidate = f"{cur} {w}"
-        bb = draw.textbbox((0, 0), candidate, font=font, **kw)
+        bb = draw.textbbox((0, 0), rtl_text(candidate), font=font, **kw)
         if (bb[2] - bb[0]) <= max_width:
             cur = candidate
         else:
@@ -705,14 +736,15 @@ def draw_active_word_caption(
     if not words:
         return
     indices = list(range(len(words) - 1, -1, -1)) if rtl else list(range(len(words)))
-    kw = {"direction": "rtl"} if rtl else {}
+    kw = rtl_kwargs("rtl" if rtl else None)
     measured = []
     total_w = 0.0
     for pos, idx in enumerate(indices):
         word = words[idx]
-        bb = draw.textbbox((0, 0), word, font=font, **kw)
+        drawn = word if (not rtl or RAQM_OK) else rtl_text(word)
+        bb = draw.textbbox((0, 0), drawn, font=font, **kw)
         w, h = bb[2] - bb[0], bb[3] - bb[1]
-        measured.append((idx, word, bb, w, h))
+        measured.append((idx, drawn, bb, w, h))
         total_w += w + (space_px if pos < len(indices) - 1 else 0)
 
     x = cx - total_w / 2.0

@@ -1,0 +1,57 @@
+{
+  "_comment": "أمثلة على Brief إبداعي لكل تنسيق — مرر الحقول إلى director.CreativeBrief ثم استدعِ produce().",
+  "shorts_tips": {
+    "topic": "قوة العادات",
+    "goal": "تحفيز الجمهور على البدء بعادة صغيرة",
+    "audience": "شباب عربي مهتم بالتطوير الذاتي",
+    "platform": "9:16",
+    "format": "shorts_tips",
+    "tone": "motivational",
+    "dialect": "yemeni_sanaani",
+    "beats": [
+      {"title": "ابدأ صغيراً", "subtitle": "عادة واحدة أفضل من عشر قرارات"},
+      {"title": "التكرار اليومي", "subtitle": "الاستمرار يصنع المهارة"},
+      {"title": "بيئة داعمة", "subtitle": "قلل الاحتكاك حول العادة"},
+      {"title": "تتبّع التقدم", "subtitle": "ما يُقاس يتحسن"}
+    ]
+  },
+  "infographic_video": {
+    "topic": "أرقام الإنتاج",
+    "platform": "9:16",
+    "format": "infographic_video",
+    "tone": "tech",
+    "title": "أرقام صناعة الفيديو",
+    "sections": [
+      {"icon": "bulb", "heading": "الفكرة", "body": "رسالة واحدة لكل فيديو", "stat_value": "1", "stat_label": "فكرة"},
+      {"icon": "chart", "heading": "المشاهدة", "body": "الإيقاع يرفع الاحتفاظ", "chart": {"kind": "donut", "parts": [["أول 3ث", 62], ["3-10ث", 27], ["باقي", 11]], "center_value": "62%", "center_label": "يبقى"}},
+      {"icon": "rocket", "heading": "الإطلاق", "body": "انشر وقس وكرر", "stat_value": "24/7", "stat_label": "توفر"}
+    ]
+  },
+  "cinematic_broll_video": {
+    "topic": "رحلات اليمن",
+    "platform": "9:16",
+    "format": "cinematic_broll_video",
+    "tone": "warm",
+    "color_grade": "yemen_golden",
+    "captions": ["نبدأ الرحلة", "قمم جبلية شاهقة", "ضوء الشمس الذهبي", "نهاية المشهد"]
+  },
+  "product_promo": {
+    "topic": "تطبيق طيف",
+    "platform": "9:16",
+    "format": "product_promo",
+    "tone": "tech",
+    "product_name": "تطبيق طيف",
+    "tagline": "فيديوهات احترافية مجاناً",
+    "features": ["سهل الاستخدام", "بدون علامات مائية", "يدعم اللهجة اليمنية"],
+    "cta": "جرّبه الآن"
+  },
+  "news_update": {
+    "topic": "إطلاق طيف",
+    "platform": "9:16",
+    "format": "news_update",
+    "tone": "news",
+    "headline": "إطلاق شركة طيف للإنتاج المجاني",
+    "bullets": ["منصة مجانية بالكامل", "دعم اللهجة اليمنية", "جودة احترافية"],
+    "source": "طيف نيوز"
+  }
+}

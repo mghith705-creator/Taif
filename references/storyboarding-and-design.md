@@ -1,6 +1,6 @@
 # Storyboarding, Safe Zones & Editorial Design Guide
 
-Apply these craft rules whenever creating videos with `free-video-maker` so outputs look intentionally directed instead of generic templates.
+Apply these craft rules whenever creating videos with **طيف (Taif)** so outputs look intentionally directed instead of generic templates.
 
 ## 1. Platform Specs & Safe Zones
 

@@ -2,6 +2,8 @@
 
 When the user asks for a full production, campaign, episode, or polished video from scratch, operate **طيف (Taif)** as a 6-department studio with explicit handoff gates. For quick single-clip requests, run only the needed departments cleanly.
 
+**One-call path:** fill a `director.CreativeBrief` and call `director.produce(brief, speech_tool=None)`. The orchestrator runs all six departments, renders through `templates.py`, then runs QC and `export_pack.py`. See `references/self-contained-studio.md` for the no-external-engine rule and the asset sourcing matrix.
+
 ## Department 1 - Creative Director (المدير الإبداعي)
 - Define: **target audience**, **single core message**, **platform/aspect ratio** (`9:16`, `16:9`, `1:1`), **duration**, **tone/emotion**, **visual theme** (from `video_kit.THEMES`), and **dialect** (Modern Standard Arabic, Sana'ani, Hadhrami, Adeni/Taizzi, or neutral Yemeni).
 - Output gate: short **Creative Brief** (5 to 7 bullets) locking scope before writing code or generating assets.
@@ -15,19 +17,19 @@ When the user asks for a full production, campaign, episode, or polished video f
 
 ## Department 3 - Art Director & Storyboard (الإخراج الفني والستوري بورد)
 - Assign every beat a shot ID (`SHOT-01`, `SHOT-02`...) with:
-  - Visual source (`image_gen` B-roll, uploaded asset, chart, or kinetic glass card).
+  - Visual source: uploaded asset first, otherwise a procedural scene from `visual_studio.generate_scene()` (mountains, city, dunes, ocean, arabesque, window_arch, coffee, bokeh, light_rays, grid_tech) or a chart/kinetic glass card. Never an external image engine.
   - Camera move (alternating Ken Burns zoom-in / zoom-out / gentle pan).
   - Color accent, typography pairing, and safe-zone placement (`references/storyboarding-and-design.md`).
 - Output gate: **Shot List / Project Spec JSON** ready for `scripts/build_from_spec.py`.
 
 ## Department 4 - Sound & Voiceover Director (هندسة الصوت والتعليق)
-- Generate narration via `text_to_speech:generate_speech` (follow `references/yemeni-voiceover.md` for Yemeni dialect).
+- Build a `voiceover.NarrationPlan` from the timed script and synthesize it with `voiceover.generate_voiceover()` using the optional host speech tool (follow `references/yemeni-voiceover.md` for Yemeni dialect). Without a host speech tool the production runs in caption-only mode.
 - Measure real duration of every audio clip via `video_kit.get_media_duration()` and **lock shot durations to audio**.
-- Prepare background music bed (ambient pad or music tool) ducked underneath voice (`sidechaincompress`) plus restrained transition SFX (`pop`, `whoosh`, `chime`), normalized to `-16 LUFS`.
+- Prepare a procedural background music bed (`video_kit.build_ambient_audio`) ducked underneath the voice (`audio_master.master_video_audio`, `sidechaincompress` with a no-duck fallback) plus restrained transition SFX (`pop`, `whoosh`, `chime`), normalized to `-16 LUFS`.
 
 ## Department 5 - Motion & Post-Production Editor (المونتاج والموشن)
-- Generate bespoke scene visuals when needed (keeping consistent lighting/style).
-- Render via `scripts/build_from_spec.py`, `scripts/templates.py`, or custom `video_kit.py` + FFmpeg pipelines.
+- Generate bespoke scene visuals locally with `scripts/visual_studio.py` (keeping consistent lighting/style).
+- Render via `scripts/director.py`, `scripts/build_from_spec.py`, `scripts/templates.py`, or custom `video_kit.py` + FFmpeg pipelines.
 - Apply living motion layers (`references/cinematic-living-motion.md`): continuous motion, bokeh orbs, active-word captions, vignette, and subtle film grain.
 
 ## Department 6 - QA Lead & Distribution Manager (الجودة والتغليف والتوزيع)

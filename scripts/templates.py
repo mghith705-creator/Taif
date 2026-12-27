@@ -11,14 +11,15 @@ Templates included:
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps, ImageFont
 
 from video_kit import (
     FFmpegVideoWriter,
     GradientBackdrop,
     RGB,
+    RGBA,
     THEMES,
     build_ambient_audio,
     draw_centered_multiline,
@@ -34,6 +35,8 @@ from video_kit import (
     load_font,
     make_particles,
     reveal_words,
+    rtl_kwargs,
+    rtl_text,
     scene_envelope,
 )
 
@@ -62,13 +65,14 @@ def render_shorts_tips(
     fps: int = 30,
     footer_text: str = "صُنع مجاناً عبر طيف",
     show_waveform: bool = True,
+    voiceover_wav: Optional[str] = None,
 ) -> str:
     """Render a vertical listicle/tips Short with glass cards, chimes, and mixed-script footer."""
     theme = THEMES.get(theme_name, THEMES["midnight_tech"])
     scene_durs = [float(s.get("duration", 3.0)) for s in scenes]
     total_dur = sum(scene_durs)
-    audio_wav = os.path.join(intermediate_dir, "taif_shorts_audio.wav")
-    build_ambient_audio(audio_wav, total_dur, scene_durations=scene_durs)
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "shorts", total_dur, scene_durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
 
     backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
     particles = make_particles(28, seed=42)
@@ -88,7 +92,7 @@ def render_shorts_tips(
         acc += d_sec
 
     total_frames = int(round(total_dur * fps))
-    with FFmpegVideoWriter(output_mp4, width, height, fps=fps, audio_path=audio_wav) as writer:
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
         for fi in range(total_frames):
             t = fi / fps
             si = len(scenes) - 1
@@ -120,7 +124,7 @@ def render_shorts_tips(
             badge_y = 680 + int((1.0 - badge_p) * 26)
             badge_txt = sc.get("badge", "")
             if sc.get("is_hero", False):
-                bb = d.textbbox((0, 0), badge_txt, font=font_badge, direction="rtl")
+                bb = d.textbbox((0, 0), rtl_text(badge_txt), font=font_badge, **rtl_kwargs())
                 bw, bh = bb[2] - bb[0], bb[3] - bb[1]
                 pw, ph = bw + 80, bh + 38
                 d.rounded_rectangle(
@@ -130,7 +134,7 @@ def render_shorts_tips(
                     outline=(accent[0], accent[1], accent[2], int(225 * badge_p)),
                     width=2,
                 )
-                d.text((width / 2 - bw / 2, badge_y - bh / 2 - bb[1]), badge_txt, font=font_badge, fill=(255, 255, 255, int(255 * badge_p)), direction="rtl")
+                d.text((width / 2 - bw / 2, badge_y - bh / 2 - bb[1]), rtl_text(badge_txt), font=font_badge, fill=(255, 255, 255, int(255 * badge_p)), **rtl_kwargs())
             else:
                 rc = 66
                 d.ellipse(
@@ -155,7 +159,7 @@ def render_shorts_tips(
                 draw_waveform(d, width / 2, 1525, t, accent, num_bars=22, max_h=54, alpha=145)
             _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
             writer.write_image(Image.alpha_composite(base, overlay))
-    return output_mp4
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
 
 
 def render_kpi_showcase(
@@ -168,6 +172,7 @@ def render_kpi_showcase(
     height: int = 1920,
     fps: int = 30,
     footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
 ) -> str:
     """Render an animated KPI statistics Short with eased counters and progress bars.
 
@@ -182,8 +187,10 @@ def render_kpi_showcase(
     """
     theme = THEMES.get(theme_name, THEMES["royal_gold"])
     total_dur = len(kpis) * sec_per_kpi
-    audio_wav = os.path.join(intermediate_dir, "taif_kpi_audio.wav")
-    build_ambient_audio(audio_wav, total_dur, scene_durations=[sec_per_kpi] * len(kpis))
+    audio_path, music_wav, raw_mp4 = _audio_plan(
+        intermediate_dir, "kpi", total_dur, [sec_per_kpi] * len(kpis), voiceover_wav
+    )
+    out_mp4 = raw_mp4 or output_mp4
 
     backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
     particles = make_particles(24, seed=99)
@@ -195,7 +202,7 @@ def render_kpi_showcase(
     font_footer_en = load_font("latin_reg", 28)
 
     total_frames = int(round(total_dur * fps))
-    with FFmpegVideoWriter(output_mp4, width, height, fps=fps, audio_path=audio_wav) as writer:
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
         for fi in range(total_frames):
             t = fi / fps
             si = min(int(t // sec_per_kpi), len(kpis) - 1)
@@ -245,7 +252,7 @@ def render_kpi_showcase(
 
             _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
             writer.write_image(Image.alpha_composite(base, ov))
-    return output_mp4
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
 
 
 def render_quote_card(
@@ -259,11 +266,14 @@ def render_quote_card(
     height: int = 1920,
     fps: int = 30,
     footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
 ) -> str:
     """Render a cinematic quote video with kinetic word-by-word reveal."""
     theme = THEMES.get(theme_name, THEMES["ocean_calm"])
-    audio_wav = os.path.join(intermediate_dir, "taif_quote_audio.wav")
-    build_ambient_audio(audio_wav, duration, scene_durations=[duration / 2, duration / 2])
+    audio_path, music_wav, raw_mp4 = _audio_plan(
+        intermediate_dir, "quote", duration, [duration / 2, duration / 2], voiceover_wav
+    )
+    out_mp4 = raw_mp4 or output_mp4
 
     backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
     particles = make_particles(32, seed=11)
@@ -275,7 +285,7 @@ def render_quote_card(
     font_footer_en = load_font("latin_reg", 28)
 
     total_frames = int(round(duration * fps))
-    with FFmpegVideoWriter(output_mp4, width, height, fps=fps, audio_path=audio_wav) as writer:
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
         for fi in range(total_frames):
             t = fi / fps
             enter_p, exit_p, vis = scene_envelope(t, duration, fade_in=0.6, fade_out=0.6)
@@ -301,7 +311,7 @@ def render_quote_card(
             draw_waveform(d, width / 2, 1520, t, theme["accent"], num_bars=20, max_h=48, alpha=130)
             _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
             writer.write_image(Image.alpha_composite(base, ov))
-    return output_mp4
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, duration)
 
 
 def render_comparison_video(
@@ -318,11 +328,14 @@ def render_comparison_video(
     height: int = 1920,
     fps: int = 30,
     footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
 ) -> str:
     """Render a vertical stacked comparison Short (e.g. Before vs. After)."""
     theme = THEMES.get(theme_name, THEMES["emerald_growth"])
-    audio_wav = os.path.join(intermediate_dir, "taif_compare_audio.wav")
-    build_ambient_audio(audio_wav, duration, scene_durations=[duration / 3] * 3)
+    audio_path, music_wav, raw_mp4 = _audio_plan(
+        intermediate_dir, "compare", duration, [duration / 3] * 3, voiceover_wav
+    )
+    out_mp4 = raw_mp4 or output_mp4
 
     backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
     particles = make_particles(22, seed=21)
@@ -337,7 +350,7 @@ def render_comparison_video(
     green: RGB = (52, 211, 153)
 
     total_frames = int(round(duration * fps))
-    with FFmpegVideoWriter(output_mp4, width, height, fps=fps, audio_path=audio_wav) as writer:
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
         for fi in range(total_frames):
             t = fi / fps
             _, exit_p, vis = scene_envelope(t, duration, fade_in=0.45, fade_out=0.5)
@@ -367,7 +380,7 @@ def render_comparison_video(
 
             _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
             writer.write_image(Image.alpha_composite(base, ov))
-    return output_mp4
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, duration)
 
 
 def render_ken_burns_slideshow(
@@ -581,3 +594,466 @@ def render_cinematic_broll_video(
             fade_out_sec=0.8,
         )
     return output_mp4
+
+
+# ---------------------------------------------------------------------------
+# Additional show formats: infographic / product promo / educational / news
+# ---------------------------------------------------------------------------
+
+
+def _fit_cover(img: Image.Image, w: int, h: int) -> Image.Image:
+    return ImageOps.fit(img.convert("RGB"), (w, h), method=Image.Resampling.LANCZOS)
+
+
+def _rounded_mask(size: Tuple[int, int], radius: int) -> Image.Image:
+    mask = Image.new("L", size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), radius=radius, fill=255)
+    return mask
+
+
+def _paste_cover(canvas: Image.Image, img: Image.Image, box: Tuple[int, int, int, int], radius: int = 28) -> None:
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return
+    canvas.paste(_fit_cover(img, w, h), (x0, y0), _rounded_mask((w, h), radius))
+
+
+def _draw_right(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    x_right: float,
+    y: float,
+    fill: RGBA,
+    line_gap: int = 18,
+) -> None:
+    """Right-aligned (RTL) multi-line text helper."""
+    for ln in text.split("\n"):
+        drawn = rtl_text(ln)
+        bb = draw.textbbox((0, 0), drawn, font=font, **rtl_kwargs())
+        w, h = bb[2] - bb[0], bb[3] - bb[1]
+        draw.text((x_right - w, y - bb[1]), drawn, font=font, fill=fill, **rtl_kwargs())
+        y += h + line_gap
+
+
+def _audio_plan(
+    intermediate_dir: str,
+    tag: str,
+    total_dur: float,
+    scene_durs: Sequence[float],
+    voiceover_wav: Optional[str],
+):
+    music_wav = os.path.join(intermediate_dir, f"taif_{tag}_music.wav")
+    build_ambient_audio(music_wav, total_dur, scene_durations=list(scene_durs))
+    if voiceover_wav:
+        return None, music_wav, os.path.join(intermediate_dir, f"taif_{tag}_raw.mp4")
+    return music_wav, music_wav, None
+
+
+def _finish_audio(
+    raw_mp4: Optional[str],
+    output_mp4: str,
+    music_wav: str,
+    voiceover_wav: Optional[str],
+    total_dur: float,
+) -> str:
+    if voiceover_wav and raw_mp4:
+        from audio_master import master_video_audio
+
+        master_video_audio(
+            video_in=raw_mp4,
+            voiceover_wav=voiceover_wav,
+            music_wav=music_wav,
+            output_mp4=output_mp4,
+            total_dur=total_dur,
+            fade_out_sec=0.8,
+        )
+    return output_mp4
+
+
+def _scene_index(t: float, starts: Sequence[float], durs: Sequence[float]) -> Tuple[int, float, float]:
+    si = len(durs) - 1
+    for i in range(len(durs)):
+        if t < starts[i] + durs[i]:
+            si = i
+            break
+    return si, t - starts[si], durs[si]
+
+
+def render_infographic_video(
+    title: str,
+    sections: Sequence[Dict],
+    output_mp4: str,
+    intermediate_dir: str,
+    theme_name: str = "midnight_tech",
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
+    intro_sec: float = 1.8,
+    sec_per_section: float = 3.6,
+) -> str:
+    """Infographic Short: title intro + sequential icon/chart sections."""
+    from visual_studio import icon as vs_icon
+
+    theme = THEMES.get(theme_name, THEMES["midnight_tech"])
+    n = len(sections)
+    durs = [intro_sec] + [sec_per_section] * n
+    starts: List[float] = []
+    acc = 0.0
+    for d in durs:
+        starts.append(acc)
+        acc += d
+    total_dur = acc
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "infographic", total_dur, durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
+
+    backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
+    particles = make_particles(24, seed=31)
+
+    font_title = load_font("kufi_bold", 86)
+    font_kicker = load_font("kufi_bold", 40)
+    font_head = load_font("kufi_bold", 56)
+    font_body = load_font("sans_ar_reg", 42)
+    font_stat = load_font("latin_bold", 100)
+    font_stat_label = load_font("kufi_bold", 38)
+    font_footer_ar = load_font("kufi_reg", 30)
+    font_footer_en = load_font("latin_reg", 28)
+
+    total_frames = int(round(total_dur * fps))
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
+        for fi in range(total_frames):
+            t = fi / fps
+            si, local_t, sd = _scene_index(t, starts, durs)
+            enter_p, exit_p, vis = scene_envelope(local_t, sd, fade_in=0.4, fade_out=0.3)
+            accent = theme["accent"]
+
+            base = backdrop.render(t, accent, theme["accent2"]).convert("RGBA")
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov)
+            draw_particles(d, particles, t, width, height)
+
+            if si == 0:
+                p = ease_out_cubic(local_t / 0.6) * exit_p
+                d.rounded_rectangle((width / 2 - 250, 470, width / 2 + 250, 556), radius=43,
+                                    fill=(accent[0], accent[1], accent[2], int(60 * p)),
+                                    outline=(accent[0], accent[1], accent[2], int(220 * p)), width=3)
+                draw_centered_multiline(d, "إنفوجرافيك", font_kicker, width / 2, 513 + int((1 - p) * 18),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=8)
+                draw_centered_multiline(d, title, font_title, width / 2, 820 + int((1 - p) * 40),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=24)
+            else:
+                sec = sections[si - 1]
+                card_y = 380
+                draw_glass_card(d, (64, card_y, width - 64, 1560), accent, visibility=vis)
+                # icon medallion
+                ic = sec.get("icon", "star")
+                icon_img = vs_icon(ic, 150, (255, 255, 255), theme_name)
+                ix, iy = width - 210, 585
+                d.ellipse((ix - 82, iy - 82, ix + 82, iy + 82), fill=(accent[0], accent[1], accent[2], int(70 * vis)),
+                          outline=(accent[0], accent[1], accent[2], int(230 * vis)), width=4)
+                ov.alpha_composite(icon_img, (int(ix - 75), int(iy - 75)))
+                # heading + body (right aligned)
+                head = rtl_text(sec.get("heading", ""))
+                draw_centered_multiline(d, head, font_head, width / 2, 760 + int((1 - enter_p) * 22),
+                                        fill=(255, 255, 255, int(255 * vis)), line_gap=14)
+                body = sec.get("body", "")
+                if body:
+                    draw_centered_multiline(d, body, font_body, width / 2, 900 + int((1 - enter_p) * 26),
+                                            fill=(theme["muted"][0], theme["muted"][1], theme["muted"][2], int(235 * vis)),
+                                            line_gap=18)
+                chart = sec.get("chart")
+                stat_value = sec.get("stat_value")
+                if chart is not None:
+                    paste_box = (150, 1000, width - 150, 1460)
+                    _paste_cover(ov, chart.convert("RGB") if hasattr(chart, "convert") else Image.open(chart),
+                                 paste_box, radius=30)
+                elif stat_value:
+                    draw_centered_multiline(d, str(stat_value), font_stat, width / 2, 1180,
+                                            fill=(accent[0], accent[1], accent[2], int(255 * vis)), line_gap=8)
+                    if sec.get("stat_label"):
+                        draw_centered_multiline(d, sec["stat_label"], font_stat_label, width / 2, 1300,
+                                                fill=(255, 255, 255, int(225 * vis)), line_gap=8)
+                draw_progress_bars(d, width, si - 1, n, local_t / sd, accent, y=1660, height=10)
+
+            _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
+            writer.write_image(Image.alpha_composite(base, ov))
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
+
+
+def render_product_promo(
+    product_name: str,
+    tagline: str,
+    features: Sequence[str],
+    cta: str,
+    output_mp4: str,
+    intermediate_dir: str,
+    product_image: Optional[Image.Image] = None,
+    theme_name: str = "royal_gold",
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
+    hero_sec: float = 2.8,
+    sec_per_feature: float = 2.6,
+    cta_sec: float = 2.8,
+) -> str:
+    """Product promo Short: hero shot, feature bullets, closing CTA."""
+    from visual_studio import icon as vs_icon
+
+    theme = THEMES.get(theme_name, THEMES["royal_gold"])
+    n = len(features)
+    durs = [hero_sec] + [sec_per_feature] * n + [cta_sec]
+    starts: List[float] = []
+    acc = 0.0
+    for d in durs:
+        starts.append(acc)
+        acc += d
+    total_dur = acc
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "promo", total_dur, durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
+
+    if product_image is None:
+        product_image = GradientBackdrop(900, 1200, theme["bg_bot"], theme["bg_top"]).render(0.0, theme["accent"], theme["accent2"])
+        badge = vs_icon("gem", 420, theme["accent"], theme_name)
+        product_image = product_image.convert("RGBA")
+        product_image.alpha_composite(badge, (240, 380))
+        product_image = product_image.convert("RGB")
+
+    backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
+    particles = make_particles(22, seed=55)
+    font_name = load_font("kufi_bold", 92)
+    font_tag = load_font("kufi_reg", 46)
+    font_feat = load_font("kufi_bold", 52)
+    font_cta = load_font("kufi_bold", 62)
+    font_footer_ar = load_font("kufi_reg", 30)
+    font_footer_en = load_font("latin_reg", 28)
+
+    total_frames = int(round(total_dur * fps))
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
+        for fi in range(total_frames):
+            t = fi / fps
+            si, local_t, sd = _scene_index(t, starts, durs)
+            enter_p, exit_p, vis = scene_envelope(local_t, sd, fade_in=0.4, fade_out=0.3)
+            accent = theme["accent"]
+
+            base = backdrop.render(t, accent, theme["accent2"]).convert("RGBA")
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov)
+            draw_particles(d, particles, t, width, height)
+
+            # Hero product shot with living Ken Burns
+            zoom = 1.0 + 0.08 * ease_out_cubic(local_t / sd)
+            hero = _fit_cover(product_image, width, int(height * 0.56))
+            hw = int(hero.width * zoom)
+            hh = int(hero.height * zoom)
+            hero = hero.resize((hw, hh), Image.Resampling.LANCZOS)
+            left = (width - hw) // 2
+            top = 210 + int((height * 0.56 - hh) / 2)
+            base.paste(hero, (left, top))
+
+            if si == 0:
+                p = ease_out_cubic(local_t / 0.5) * exit_p
+                draw_centered_multiline(d, product_name, font_name, width / 2, 1010 + int((1 - p) * 30),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=16)
+                draw_centered_multiline(d, tagline, font_tag, width / 2, 1140 + int((1 - p) * 24),
+                                        fill=(theme["muted"][0], theme["muted"][1], theme["muted"][2], int(235 * p)), line_gap=12)
+            elif si <= n:
+                feat = features[si - 1]
+                p = ease_out_back(max(0.0, (local_t - 0.15) / 0.5)) * exit_p
+                sy = int((1 - p) * 30)
+                draw_glass_card(d, (72, 900 + sy, width - 72, 1350 + sy), accent, visibility=vis)
+                d.ellipse((width / 2 - 58, 950 + sy, width / 2 + 58, 1066 + sy),
+                          fill=(accent[0], accent[1], accent[2], int(70 * p)),
+                          outline=(accent[0], accent[1], accent[2], int(235 * p)), width=4)
+                d.line((width / 2 - 22, 1008 + sy, width / 2 - 4, 1028 + sy, width / 2 + 26, 988 + sy),
+                       fill=(255, 255, 255, int(255 * p)), width=10, joint="curve")
+                draw_centered_multiline(d, feat, font_feat, width / 2, 1180 + sy + int((1 - p) * 20),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=16)
+                draw_progress_bars(d, width, si - 1, n, local_t / sd, accent, y=1660, height=10)
+            else:
+                p = ease_out_back(max(0.0, (local_t - 0.1) / 0.5)) * exit_p
+                bw, bh = 760, 190
+                d.rounded_rectangle((width / 2 - bw / 2, 1010, width / 2 + bw / 2, 1010 + bh), radius=40,
+                                    fill=(accent[0], accent[1], accent[2], int(235 * p)))
+                draw_centered_multiline(d, cta, font_cta, width / 2, 1010 + bh / 2 + int((1 - p) * 20),
+                                        fill=(12, 16, 30, int(255 * p)), line_gap=12)
+
+            _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
+            writer.write_image(Image.alpha_composite(base, ov))
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
+
+
+def render_educational_explainer(
+    hook: str,
+    steps: Sequence[Dict],
+    output_mp4: str,
+    intermediate_dir: str,
+    theme_name: str = "emerald_growth",
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
+    hook_sec: float = 3.0,
+    sec_per_step: float = 3.6,
+    recap_sec: float = 2.8,
+    recap: str = "",
+) -> str:
+    """Explainer Short: hook question, numbered steps, recap."""
+    theme = THEMES.get(theme_name, THEMES["emerald_growth"])
+    n = len(steps)
+    durs = [hook_sec] + [sec_per_step] * n + [recap_sec]
+    starts: List[float] = []
+    acc = 0.0
+    for d in durs:
+        starts.append(acc)
+        acc += d
+    total_dur = acc
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "explainer", total_dur, durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
+
+    backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
+    particles = make_particles(24, seed=77)
+    font_hook = load_font("kufi_bold", 78)
+    font_num = load_font("latin_bold", 96)
+    font_title = load_font("kufi_bold", 60)
+    font_body = load_font("sans_ar_reg", 44)
+    font_recap = load_font("kufi_bold", 54)
+    font_footer_ar = load_font("kufi_reg", 30)
+    font_footer_en = load_font("latin_reg", 28)
+
+    total_frames = int(round(total_dur * fps))
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
+        for fi in range(total_frames):
+            t = fi / fps
+            si, local_t, sd = _scene_index(t, starts, durs)
+            enter_p, exit_p, vis = scene_envelope(local_t, sd, fade_in=0.4, fade_out=0.3)
+            accent = theme["accent"]
+
+            base = backdrop.render(t, accent, theme["accent2"]).convert("RGBA")
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov)
+            draw_particles(d, particles, t, width, height)
+
+            if si == 0:
+                p = ease_out_cubic(local_t / 0.6) * exit_p
+                d.rounded_rectangle((width / 2 - 190, 500, width / 2 + 190, 580), radius=40,
+                                    fill=(accent[0], accent[1], accent[2], int(60 * p)),
+                                    outline=(accent[0], accent[1], accent[2], int(220 * p)), width=3)
+                draw_centered_multiline(d, "هل تعلم؟", font_title, width / 2, 540 + int((1 - p) * 18),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=8)
+                draw_centered_multiline(d, hook, font_hook, width / 2, 900 + int((1 - p) * 36),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=24)
+            elif si <= n:
+                step = steps[si - 1]
+                draw_glass_card(d, (72, 470, width - 72, 1480), accent, visibility=vis)
+                p = ease_out_back(max(0.0, (local_t - 0.1) / 0.5)) * exit_p
+                d.ellipse((width / 2 - 84, 560, width / 2 + 84, 728),
+                          fill=(accent[0], accent[1], accent[2], int(70 * p)),
+                          outline=(accent[0], accent[1], accent[2], int(235 * p)), width=5)
+                draw_centered_multiline(d, f"{si:02d}", font_num, width / 2, 644 + int((1 - p) * 20),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=4)
+                draw_centered_multiline(d, step.get("title", ""), font_title, width / 2, 880 + int((1 - enter_p) * 24),
+                                        fill=(255, 255, 255, int(255 * vis)), line_gap=14)
+                draw_centered_multiline(d, step.get("body", ""), font_body, width / 2, 1060 + int((1 - enter_p) * 28),
+                                        fill=(theme["muted"][0], theme["muted"][1], theme["muted"][2], int(235 * vis)),
+                                        line_gap=20)
+                draw_progress_bars(d, width, si - 1, n, local_t / sd, accent, y=1660, height=10)
+            else:
+                p = ease_out_cubic(local_t / 0.5) * exit_p
+                draw_glass_card(d, (72, 520, width - 72, 1420), accent, visibility=vis)
+                draw_centered_multiline(d, recap or "الخلاصة: ابدأ اليوم", font_recap, width / 2, 900,
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=22)
+
+            _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
+            writer.write_image(Image.alpha_composite(base, ov))
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
+
+
+def render_news_update(
+    headline: str,
+    bullets: Sequence[str],
+    output_mp4: str,
+    intermediate_dir: str,
+    source: str = "",
+    ticker_text: str = "",
+    theme_name: str = "crimson_alert",
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
+    headline_sec: float = 3.2,
+    sec_per_bullet: float = 3.0,
+) -> str:
+    """News update Short: breaking headline, bullet points, scrolling ticker."""
+    theme = THEMES.get(theme_name, THEMES["crimson_alert"])
+    n = len(bullets)
+    durs = [headline_sec] + [sec_per_bullet] * n
+    starts: List[float] = []
+    acc = 0.0
+    for d in durs:
+        starts.append(acc)
+        acc += d
+    total_dur = acc
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "news", total_dur, durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
+
+    backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
+    particles = make_particles(20, seed=91)
+    font_badge = load_font("kufi_bold", 46)
+    font_head = load_font("kufi_bold", 74)
+    font_bullet = load_font("kufi_bold", 52)
+    font_tick = load_font("kufi_bold", 38)
+    font_footer_ar = load_font("kufi_reg", 30)
+    font_footer_en = load_font("latin_reg", 28)
+
+    ticker = ticker_text or source or "عاجل"
+
+    total_frames = int(round(total_dur * fps))
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
+        for fi in range(total_frames):
+            t = fi / fps
+            si, local_t, sd = _scene_index(t, starts, durs)
+            enter_p, exit_p, vis = scene_envelope(local_t, sd, fade_in=0.4, fade_out=0.3)
+            accent = theme["accent"]
+
+            base = backdrop.render(t, accent, theme["accent2"]).convert("RGBA")
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov)
+            draw_particles(d, particles, t, width, height)
+
+            if si == 0:
+                p = ease_out_cubic(local_t / 0.45) * exit_p
+                bw, bh = 260, 92
+                d.rounded_rectangle((width / 2 - bw / 2, 430, width / 2 + bw / 2, 430 + bh), radius=20,
+                                    fill=(accent[0], accent[1], accent[2], int(235 * p)))
+                draw_centered_multiline(d, "عاجل", font_badge, width / 2, 430 + bh / 2 + int((1 - p) * 14),
+                                        fill=(12, 16, 30, int(255 * p)), line_gap=6)
+                draw_centered_multiline(d, headline, font_head, width / 2, 880 + int((1 - p) * 34),
+                                        fill=(255, 255, 255, int(255 * p)), line_gap=24)
+            else:
+                bullet = bullets[si - 1]
+                draw_glass_card(d, (72, 520, width - 72, 1420), accent, visibility=vis)
+                p = ease_out_back(max(0.0, (local_t - 0.12) / 0.5)) * exit_p
+                d.ellipse((width / 2 - 26, 640, width / 2 + 26, 692), fill=(accent[0], accent[1], accent[2], int(235 * p)))
+                draw_centered_multiline(d, bullet, font_bullet, width / 2, 900 + int((1 - enter_p) * 26),
+                                        fill=(255, 255, 255, int(255 * vis)), line_gap=22)
+                draw_progress_bars(d, width, si - 1, n, local_t / sd, accent, y=1660, height=10)
+
+            # scrolling lower-third ticker
+            tick_txt = rtl_text(ticker)
+            tb = d.textbbox((0, 0), tick_txt, font=font_tick, **rtl_kwargs())
+            tw = tb[2] - tb[0]
+            ty = height - 260
+            d.rounded_rectangle((40, ty - 16, width - 40, ty + 64), radius=24, fill=(8, 12, 24, 200))
+            scroll = (t * 120) % max(1, tw + width)
+            d.text((width - scroll, ty), tick_txt, font=font_tick, fill=(255, 255, 255, 220), **rtl_kwargs())
+
+            _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
+            writer.write_image(Image.alpha_composite(base, ov))
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
