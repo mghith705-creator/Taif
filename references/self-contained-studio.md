@@ -56,6 +56,15 @@ mode) and the production still completes.
 | `comparison_video` | before/after, A/B | `render_comparison_video` |
 | `cinematic_broll_video` | flagship living video | `render_cinematic_broll_video` |
 | `ken_burns_slideshow` | photo/AI-visual reels | `render_ken_burns_slideshow` |
+| `talking_head` | interviews / speaker captions | `render_talking_head` |
+
+**Raw text in:** set `brief.script_text` (or call `scriptifier.text_to_scenes(text)`)
+and the Scriptwriter auto-splits it into timed captions with Arabic reading-speed
+estimates.
+
+**Publishing pack out:** every `produce()` writes `delivery/publishing_pack.json`
+(titles, description, hashtags, thumbnail timestamp) and `delivery/captions.srt`
+via `publishing.py`.
 
 ## Asset Sourcing Matrix
 

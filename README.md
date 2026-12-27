@@ -21,6 +21,8 @@ CreativeBrief  →  director.produce()  →  QC + delivery pack
 | 2.5D living characters | `scripts/character_animator.py` |
 | 10 show formats | `scripts/templates.py` |
 | Narration plan + host TTS adapter | `scripts/voiceover.py` |
+| Raw text → timed storyboard | `scripts/scriptifier.py` |
+| Publishing pack (titles/description/hashtags) | `scripts/publishing.py` |
 | Audio mastering + ducking | `scripts/audio_master.py` |
 | End-to-end orchestrator | `scripts/director.py` |
 | QC + contact sheet | `scripts/qc_check.py` |
@@ -60,7 +62,15 @@ report = produce(brief, speech_tool=host_tts)
 
 `shorts_tips` · `educational_explainer` · `infographic_video` · `product_promo` ·
 `news_update` · `kpi_showcase` · `quote_card` · `comparison_video` ·
-`cinematic_broll_video` · `ken_burns_slideshow`
+`cinematic_broll_video` · `ken_burns_slideshow` · `talking_head`
+
+Raw text → scenes:
+
+```python
+from director import CreativeBrief, produce
+report = produce(CreativeBrief(topic="إدارة الوقت", format="cinematic_broll_video",
+                              script_text="مقدمة. الفكرة الأولى! هل جربت ذلك؟"))
+```
 
 ## Requirements
 

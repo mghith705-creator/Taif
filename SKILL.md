@@ -26,7 +26,7 @@ report = produce(brief)                  # speech_tool optional
 print(report["output_mp4"], report["qc"]["passed"])
 ```
 
-`produce()` runs all six departments and returns a report with the master MP4, QC result and a `delivery/` pack (thumbnail, preview GIF, reframed cut, manifest). Pass a host speech callable to enable narration:
+`produce()` runs all six departments and returns a report with the master MP4, QC result and a `delivery/` pack (thumbnail, preview GIF, reframed cut, manifest, captions `.srt`, `publishing_pack.json`). Pass a host speech callable to enable narration:
 
 ```python
 report = produce(brief, speech_tool=host_tts)   # host_tts(text, out_path, language, voice, style)
@@ -34,14 +34,23 @@ report = produce(brief, speech_tool=host_tts)   # host_tts(text, out_path, langu
 
 Without a speech tool the production still completes in caption-only mode — narration is never a hard dependency.
 
+**Raw text → storyboard:** pass `script_text` and the Scriptwriter splits it into timed captions automatically.
+
+```python
+brief = CreativeBrief(topic="إدارة الوقت", platform="9:16",
+                      format="cinematic_broll_video",
+                      script_text="مقدمة قصيرة. ثم الفكرة الأولى! هل جربت ذلك؟ ابدأ الآن.")
+report = produce(brief)
+```
+
 ## Studio Departments (`references/production-company-pipeline.md`)
 
 1. **Creative Director** — `director.lock_brief()` locks audience, goal, theme, dialect, platform aspect, and format.
-2. **Scriptwriter & Retention Architect** — `director.build_beats()` produces hook (0–2.5s), crisp value beats, pattern interrupts, payoff/CTA.
+2. **Scriptwriter & Retention Architect** — `director.build_beats()` produces hook (0–2.5s), crisp value beats, pattern interrupts, payoff/CTA; `scriptifier.text_to_scenes()` converts raw text into timed captions.
 3. **Art Director & Storyboard** — `visual_studio.py` generates the procedural scene library, charts, icons, logo and avatars; `director.prepare_assets()` picks the shot list.
 4. **Sound & Voiceover Director** — `voiceover.py` builds a timed narration plan; `audio_master.py` applies the EQ/compressor voice chain, safe sidechain ducking, fades and `-16`/`-14` LUFS loudness.
 5. **Motion & Post-Production Editor** — `templates.py` renders through living-motion layers (breathing warp, head sway, handheld float, steam, dust motes, sunbeam, film grain, vignette, bokeh, active-word captions).
-6. **QA Lead & Distribution Manager** — `qc_check.py` (ffprobe verifier + `4x2` contact sheet) and `export_pack.py` (thumbnail, preview GIF, reframed derivatives, `delivery_manifest.json`).
+6. **QA Lead & Distribution Manager** — `qc_check.py` (ffprobe verifier + `4x2` contact sheet), `export_pack.py` (thumbnail, preview GIF, reframed derivatives, `delivery_manifest.json`) and `publishing.py` (titles, description, hashtags, thumbnail timestamp, captions SRT).
 
 ## Bundled Toolkit
 
@@ -52,8 +61,10 @@ Without a speech tool the production still completes in caption-only mode — na
 - `arabic_text.py` — **self-contained Arabic shaping/bidi**: libraqm → arabic-reshaper+python-bidi → built-in fallback. Arabic captions render correctly even when Pillow lacks `libraqm`.
 - `character_animator.py` — 2.5D living character engine (breathing warp, head sway, handheld float, impact zoom, volumetric steam, dust motes, sunbeam/rim glow, `COLOR_GRADES`, `sanitize_arabic_caption`).
 - `voiceover.py` — narration planning, duration estimation, host-TTS adapter, clip concat, caption SRT.
+- `scriptifier.py` — raw-text auto-storyboard: sentence splitting, Arabic reading-speed timing, caption budgeting (`text_to_scenes`, `auto_storyboard`).
+- `publishing.py` — publishing pack: 3 title options, description with hook, hashtags, best thumbnail timestamp, captions SRT.
 - `audio_master.py` — broadcast audio mastering (voiceover EQ/compression, `asplit=2` sidechain ducking with a no-duck fallback, fades, LUFS normalization).
-- `templates.py` — **10 show formats**: `render_shorts_tips`, `render_kpi_showcase`, `render_quote_card`, `render_comparison_video`, `render_ken_burns_slideshow`, `render_cinematic_broll_video`, `render_infographic_video`, `render_product_promo`, `render_educational_explainer`, `render_news_update`.
+- `templates.py` — **11 show formats**: `render_shorts_tips`, `render_kpi_showcase`, `render_quote_card`, `render_comparison_video`, `render_ken_burns_slideshow`, `render_cinematic_broll_video`, `render_infographic_video`, `render_product_promo`, `render_educational_explainer`, `render_news_update`, `render_talking_head`.
 - `build_from_spec.py` — declarative JSON-to-MP4 orchestrator (clone `assets/sample_project.json`).
 - `qc_check.py` — automated `ffprobe` verifier + `qc_contact_sheet.png`.
 - `export_pack.py` — multi-asset packager (`thumbnail.jpg`, `preview.gif`, reframed `9:16`/`16:9`/`1:1`/`4:5`, `delivery_manifest.json`).

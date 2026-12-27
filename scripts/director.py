@@ -68,6 +68,7 @@ FORMAT_TITLE: Dict[str, str] = {
     "product_promo": "إعلان منتج",
     "educational_explainer": "شرح تعليمي",
     "news_update": "نشرة أخبار",
+    "talking_head": "مقابلة / حديث مع شخصية",
 }
 
 # ---------------------------------------------------------------------------
@@ -171,6 +172,8 @@ class CreativeBrief:
     left_points: List[str] = field(default_factory=list)
     right_label: str = ""
     right_points: List[str] = field(default_factory=list)
+    lines: List[Dict] = field(default_factory=list)
+    script_text: str = ""
 
     # Scene timing overrides
     durations: List[float] = field(default_factory=list)
@@ -220,6 +223,23 @@ def build_beats(brief: CreativeBrief) -> List[Dict]:
     """Return one dict per scene/beat, ready for the chosen template."""
     fmt = brief.format
     topic = brief.topic or brief.title or brief.headline or "موضوعك"
+
+    # Raw-text auto-storyboard: fill captions/durations when nothing explicit
+    # was supplied for a caption-driven format.
+    if brief.script_text and not (brief.beats or brief.captions or brief.lines or brief.sections or brief.steps):
+        try:
+            from scriptifier import text_to_scenes
+
+            auto_scenes = text_to_scenes(brief.script_text)
+            if auto_scenes:
+                brief.captions = [s["caption"] for s in auto_scenes]
+                brief.durations = [s["duration"] for s in auto_scenes]
+                topic = topic if brief.topic else auto_scenes[0]["title"]
+        except Exception:
+            pass
+
+    if fmt == "talking_head":
+        return [{"lines": brief.lines or [{"text": topic, "speaker": "المتحدث"}]}]
 
     if fmt == "shorts_tips":
         tips = brief.beats or DEFAULT_TIPS
@@ -291,6 +311,31 @@ def build_beats(brief: CreativeBrief) -> List[Dict]:
     return [{"title": topic, "duration": 4.0}]
 
 
+def scene_count(brief: CreativeBrief, beats: List[Dict]) -> int:
+    """Number of rendered scenes (beats may bundle several scenes)."""
+    fmt = brief.format
+    try:
+        if fmt == "shorts_tips":
+            return len(beats)
+        if fmt == "educational_explainer":
+            return 1 + len(beats[0]["steps"]) + 1
+        if fmt == "infographic_video":
+            return 1 + len(beats[0]["sections"])
+        if fmt == "product_promo":
+            return 1 + len(beats[0]["features"]) + 1
+        if fmt == "news_update":
+            return 1 + len(beats[0]["bullets"])
+        if fmt == "kpi_showcase":
+            return len(beats[0]["kpis"])
+        if fmt == "talking_head":
+            return len(beats[0]["lines"])
+        if fmt in ("ken_burns_slideshow", "cinematic_broll_video"):
+            return len(beats)
+    except Exception:
+        pass
+    return max(1, len(beats))
+
+
 def narration_texts(brief: CreativeBrief, beats: List[Dict]) -> List[str]:
     """Department 4 helper — spoken line per scene (for TTS and captions)."""
     if brief.format == "shorts_tips":
@@ -333,6 +378,8 @@ def narration_texts(brief: CreativeBrief, beats: List[Dict]) -> List[str]:
         return [b["title"], b["left_label"], *b["left_points"], b["right_label"], *b["right_points"]]
     if brief.format in ("ken_burns_slideshow", "cinematic_broll_video"):
         return [sc.get("caption", "") for sc in beats]
+    if brief.format == "talking_head":
+        return [ln.get("text", "") for ln in (brief.lines or [])]
     return [brief.topic or "طيف"]
 
 
@@ -549,6 +596,13 @@ def _render(
                                            footer_text=footer, voiceover_wav=voiceover_wav,
                                            sec_per_bullet=bullet_dur)
 
+    if fmt == "talking_head":
+        return templates.render_talking_head(
+            beats[0]["lines"], out_mp4, inter_dir,
+            theme_name=theme, width=w, height=h, fps=fps,
+            footer_text=footer, voiceover_wav=voiceover_wav,
+        )
+
     raise ValueError(f"Unsupported format: {fmt}")
 
 
@@ -585,6 +639,8 @@ def produce(brief: CreativeBrief, speech_tool: Optional[Callable] = None) -> Dic
         base_durs = [3.0] + [3.6] * len(beats[0]["steps"]) + [2.8]
     elif brief.format == "news_update":
         base_durs = [3.2] + [3.0] * len(beats[0]["bullets"])
+    elif brief.format == "talking_head":
+        base_durs = [float(ln.get("duration", 3.4)) for ln in beats[0]["lines"]]
     else:
         base_durs = [4.0]
 
@@ -610,6 +666,28 @@ def produce(brief: CreativeBrief, speech_tool: Optional[Callable] = None) -> Dic
     pack_dir = os.path.join(out_dir, "delivery")
     pack = export_pack.export_delivery_pack(out_mp4, pack_dir, reframe_to=brief.safe_platform)
 
+    # Department 6 (cont.) — publishing metadata pack.
+    pub = None
+    try:
+        import publishing
+
+        pub_bullets = [b.get("title", b) if isinstance(b, dict) else b for b in (brief.beats or [])]
+        if not pub_bullets:
+            pub_bullets = list(brief.bullets)
+        pub = publishing.write_publishing_pack(
+            pack_dir,
+            topic=brief.topic or brief.title or brief.headline,
+            goal=brief.goal,
+            audience=brief.audience,
+            bullets=pub_bullets,
+            captions=texts,
+            scene_durations=durations,
+            extra_hashtags=[brief.topic] if brief.topic else [],
+        )
+        pack["publishing_pack"] = pub.get("publishing_json")
+    except Exception:
+        pub = None
+
     report = {
         "studio": "Taif (طيف) Productions",
         "status": "delivered" if qc.get("passed") else "rendered_with_qc_issues",
@@ -618,12 +696,13 @@ def produce(brief: CreativeBrief, speech_tool: Optional[Callable] = None) -> Dic
         "format_title": FORMAT_TITLE.get(brief.format, brief.format),
         "theme": brief.theme,
         "arabic_backend": backend_name(),
-        "scenes": len(beats),
+        "scenes": scene_count(brief, beats),
         "narration": "tts" if voiceover_wav else "caption_only",
         "voiceover_wav": voiceover_wav,
         "output_mp4": out_mp4,
         "qc": qc,
         "delivery": {k: v for k, v in pack.items() if k != "qc_checks"},
+        "publishing": pub,
         "assets": assets,
     }
     report_path = os.path.join(out_dir, "production_report.json")
