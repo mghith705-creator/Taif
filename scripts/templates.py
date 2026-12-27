@@ -22,6 +22,7 @@ from video_kit import (
     RGBA,
     THEMES,
     build_ambient_audio,
+    clamp01,
     draw_centered_multiline,
     draw_glass_card,
     draw_mixed_centered_line,
@@ -1053,6 +1054,117 @@ def render_news_update(
             d.rounded_rectangle((40, ty - 16, width - 40, ty + 64), radius=24, fill=(8, 12, 24, 200))
             scroll = (t * 120) % max(1, tw + width)
             d.text((width - scroll, ty), tick_txt, font=font_tick, fill=(255, 255, 255, 220), **rtl_kwargs())
+
+            _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
+            writer.write_image(Image.alpha_composite(base, ov))
+    return _finish_audio(raw_mp4, output_mp4, music_wav, voiceover_wav, total_dur)
+
+
+def render_talking_head(
+    lines: Sequence[Dict],
+    output_mp4: str,
+    intermediate_dir: str,
+    avatar_image: Optional[Image.Image] = None,
+    theme_name: str = "midnight_tech",
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    footer_text: str = "صُنع مجاناً عبر طيف",
+    voiceover_wav: Optional[str] = None,
+    sec_per_line: float = 3.4,
+) -> str:
+    """Interview / talking-head Short: avatar + active-word captions per line.
+
+    Each line dict: ``{"text": "...", "speaker": "...", "duration": 3.4}``.
+    """
+    from video_kit import draw_active_word_caption
+    from visual_studio import render_avatar
+
+    theme = THEMES.get(theme_name, THEMES["midnight_tech"])
+    accent = theme["accent"]
+    n = len(lines)
+    if n == 0:
+        raise ValueError("render_talking_head needs at least one line")
+
+    durs = [float(ln.get("duration", sec_per_line)) if isinstance(ln, dict) else sec_per_line for ln in lines]
+    starts: List[float] = []
+    acc = 0.0
+    for d in durs:
+        starts.append(acc)
+        acc += d
+    total_dur = acc
+    audio_path, music_wav, raw_mp4 = _audio_plan(intermediate_dir, "talking", total_dur, durs, voiceover_wav)
+    out_mp4 = raw_mp4 or output_mp4
+
+    speakers: List[str] = []
+    for ln in lines:
+        sp = ln.get("speaker", "") if isinstance(ln, dict) else ""
+        if sp and sp not in speakers:
+            speakers.append(sp)
+    avatars: Dict[str, Image.Image] = {}
+    for i, sp in enumerate(speakers[:3]):
+        avatars[sp] = render_avatar(sp, theme_name=theme_name, size=460, seed=10 + i * 7)
+    fallback_name = speakers[0] if speakers else "متحدث"
+    fallback_avatar = avatar_image or render_avatar(fallback_name, theme_name=theme_name, size=460, seed=5)
+
+    backdrop = GradientBackdrop(width, height, theme["bg_top"], theme["bg_bot"])
+    particles = make_particles(22, seed=63)
+    font_cap = load_font("kufi_bold", 50)
+    font_spk = load_font("kufi_bold", 38)
+    font_footer_ar = load_font("kufi_reg", 30)
+    font_footer_en = load_font("latin_reg", 28)
+
+    avatar_size = int(width * 0.42)
+    mask = _rounded_mask((avatar_size, avatar_size), int(avatar_size / 2))
+
+    total_frames = int(round(total_dur * fps))
+    with FFmpegVideoWriter(out_mp4, width, height, fps=fps, audio_path=audio_path) as writer:
+        for fi in range(total_frames):
+            t = fi / fps
+            si, local_t, sd = _scene_index(t, starts, durs)
+            enter_p, exit_p, vis = scene_envelope(local_t, sd, fade_in=0.35, fade_out=0.25)
+            line = lines[si]
+            text = line.get("text", "") if isinstance(line, dict) else str(line)
+            speaker = line.get("speaker", "") if isinstance(line, dict) else ""
+            avatar = avatars.get(speaker, fallback_avatar)
+
+            base = backdrop.render(t, accent, theme["accent2"]).convert("RGBA")
+            ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov)
+            draw_particles(d, particles, t, width, height)
+
+            ax = int(width / 2 - avatar_size / 2)
+            ay = int(height * 0.20)
+            av = avatar.convert("RGBA").resize((avatar_size, avatar_size), Image.Resampling.LANCZOS)
+            av.putalpha(mask)
+            ring_pad = 10
+            d.ellipse((ax - ring_pad, ay - ring_pad, ax + avatar_size + ring_pad, ay + avatar_size + ring_pad),
+                      outline=(accent[0], accent[1], accent[2], int(220 * vis)), width=8)
+            ov.alpha_composite(av, (ax, ay))
+
+            if speaker:
+                sp_txt = rtl_text(speaker)
+                bb = d.textbbox((0, 0), sp_txt, font=font_spk, **rtl_kwargs())
+                sw, sh = bb[2] - bb[0], bb[3] - bb[1]
+                bw, bh = sw + 56, sh + 30
+                by = ay + avatar_size + 34
+                d.rounded_rectangle((width / 2 - bw / 2, by, width / 2 + bw / 2, by + bh), radius=bh / 2,
+                                    fill=(accent[0], accent[1], accent[2], int(60 * vis)),
+                                    outline=(accent[0], accent[1], accent[2], int(220 * vis)), width=3)
+                d.text((width / 2 - sw / 2, by + (bh - sh) / 2 - bb[1]), sp_txt, font=font_spk,
+                       fill=(255, 255, 255, int(255 * vis)), **rtl_kwargs())
+
+            words = text.split()
+            if words:
+                prog = clamp01(local_t / max(0.01, sd))
+                active_idx = min(len(words) - 1, int(prog * len(words)))
+                draw_active_word_caption(
+                    d, words, active_idx, font_cap, width / 2, height * 0.70,
+                    active_color=(accent[0], accent[1], accent[2], 255),
+                    normal_color=(255, 255, 255, 240),
+                )
+            draw_progress_bars(d, width, si, n, local_t / sd, accent, y=84, height=10)
+            draw_waveform(d, width / 2, height * 0.86, t, accent, num_bars=22, max_h=46, alpha=150)
 
             _draw_footer(d, width, height, footer_text, font_footer_ar, font_footer_en)
             writer.write_image(Image.alpha_composite(base, ov))
